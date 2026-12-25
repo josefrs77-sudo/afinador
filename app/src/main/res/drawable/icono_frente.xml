@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Una aguja de afinador sobre un arco -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M30,74 A24,24 0 0,1 78,74"
+        android:strokeColor="@color/verde"
+        android:strokeWidth="4"
+        android:strokeLineCap="round" />
+
+    <path
+        android:pathData="M54,74 L54,44"
+        android:strokeColor="@color/blanco"
+        android:strokeLineCap="round"
+        android:strokeWidth="4" />
+
+    <path
+        android:fillColor="@color/verde"
+        android:pathData="M54,38 A5,5 0 1,1 53.9,38 Z" />
+</vector>

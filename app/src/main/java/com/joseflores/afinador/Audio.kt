@@ -1,0 +1,222 @@
+package com.joseflores.afinador
+
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioRecord
+import android.media.AudioTrack
+import android.media.MediaRecorder
+
+/**
+ * Entrada de microfono. Se pide la fuente sin procesar: la reduccion de ruido y
+ * el control automatico de ganancia del telefono cambian el nivel mientras la
+ * cuerda suena y descolocan la lectura. Si el telefono no la tiene, se usa la
+ * que haya y se dice en el diagnostico.
+ */
+class CapturaAudio(private val alLeer: (FloatArray, Int) -> Unit) {
+
+    private var hilo: Thread? = null
+    @Volatile private var activo = false
+    private var record: AudioRecord? = null
+
+    var frecuencia = 0
+        private set
+    var fuente = ""
+        private set
+    var ultimoError = ""
+        private set
+
+    fun iniciar(): Boolean {
+        if (activo) return true
+        val candidatas = listOf(
+            Triple(MediaRecorder.AudioSource.UNPROCESSED, 48000, "sin procesar"),
+            Triple(MediaRecorder.AudioSource.UNPROCESSED, 44100, "sin procesar"),
+            Triple(MediaRecorder.AudioSource.VOICE_RECOGNITION, 48000, "reconocimiento de voz"),
+            Triple(MediaRecorder.AudioSource.MIC, 48000, "microfono normal"),
+            Triple(MediaRecorder.AudioSource.MIC, 44100, "microfono normal")
+        )
+        for (candidata in candidatas) {
+            val fuenteAudio = candidata.first
+            val tasa = candidata.second
+            val nombreFuente = candidata.third
+            val minimo = AudioRecord.getMinBufferSize(
+                tasa,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT
+            )
+            if (minimo <= 0) continue
+            val tamano = maxOf(minimo * 2, tasa / 2 * 2)
+            val r = try {
+                AudioRecord(fuenteAudio, tasa, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, tamano)
+            } catch (e: Exception) {
+                ultimoError = e.message ?: "no se pudo crear la entrada"
+                null
+            }
+            if (r == null || r.state != AudioRecord.STATE_INITIALIZED) {
+                r?.release()
+                continue
+            }
+            record = r
+            frecuencia = tasa
+            fuente = nombreFuente
+            break
+        }
+        val r = record ?: run {
+            ultimoError = "este telefono no dio acceso al microfono"
+            return false
+        }
+        r.startRecording()
+        if (r.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+            ultimoError = "el microfono no arranco"
+            r.release()
+            record = null
+            return false
+        }
+        activo = true
+        val h = Thread {
+            val salto = Musica.salto(Musica.ventana(Musica.frecuencia(23), frecuencia))
+            val hop = ShortArray(salto)
+            val flotantes = FloatArray(salto)
+            while (activo) {
+                val leidos = try {
+                    r.read(hop, 0, hop.size)
+                } catch (e: Exception) {
+                    ultimoError = e.message ?: "fallo la lectura"
+                    -1
+                }
+                if (leidos <= 0) {
+                    if (leidos < 0) break
+                    continue
+                }
+                for (i in 0 until leidos) flotantes[i] = hop[i] / 32768f
+                val bloque = if (leidos == flotantes.size) flotantes else flotantes.copyOf(leidos)
+                alLeer(bloque, frecuencia)
+            }
+        }
+        h.name = "captura"
+        h.priority = Thread.MAX_PRIORITY
+        hilo = h
+        h.start()
+        return true
+    }
+
+    fun detener() {
+        activo = false
+        hilo?.let { try { it.join(400) } catch (e: InterruptedException) { } }
+        hilo = null
+        record?.let {
+            try { it.stop() } catch (e: Exception) { }
+            it.release()
+        }
+        record = null
+    }
+}
+
+/** Sonidos cortos de aviso y tono de referencia sostenido. */
+object Reproductor {
+
+    private var corto: AudioTrack? = null
+
+    fun sonar(fs: Int, muestras: FloatArray) {
+        try {
+            corto?.let { try { it.stop(); it.release() } catch (e: Exception) { } }
+            val pcm = ShortArray(muestras.size) { (muestras[it].coerceIn(-1f, 1f) * 32767f).toInt().toShort() }
+            val pista = AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                )
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setSampleRate(fs)
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build()
+                )
+                .setTransferMode(AudioTrack.MODE_STATIC)
+                .setBufferSizeInBytes(pcm.size * 2)
+                .build()
+            pista.write(pcm, 0, pcm.size)
+            pista.play()
+            corto = pista
+        } catch (e: Exception) {
+            // Un aviso que no suena no debe tumbar la app.
+        }
+    }
+
+    fun callar() {
+        corto?.let { try { it.stop(); it.release() } catch (e: Exception) { } }
+        corto = null
+    }
+}
+
+/**
+ * Tono sostenido: suena hasta que se para. Es lo que hace falta para afinar de
+ * oido por batidos, y lo que Jose pidio en lugar de una muestra que se apaga.
+ */
+class TonoSostenido(private val fs: Int, private val f0: Double, private val timbre: Timbre) {
+
+    private var hilo: Thread? = null
+    @Volatile private var activo = false
+    private var pista: AudioTrack? = null
+
+    fun iniciar() {
+        detener()
+        val minimo = AudioTrack.getMinBufferSize(
+            fs,
+            AudioFormat.CHANNEL_OUT_MONO,
+            AudioFormat.ENCODING_PCM_16BIT
+        )
+        val tamano = maxOf(minimo, fs / 2)
+        val t = AudioTrack.Builder()
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build()
+            )
+            .setAudioFormat(
+                AudioFormat.Builder()
+                    .setSampleRate(fs)
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .build()
+            )
+            .setTransferMode(AudioTrack.MODE_STREAM)
+            .setBufferSizeInBytes(tamano)
+            .build()
+        pista = t
+        activo = true
+        val generador = GeneradorTono(fs, f0, timbre)
+        val bloque = FloatArray(1024)
+        val pcm = ShortArray(1024)
+        val h = Thread {
+            try {
+                t.play()
+                while (activo) {
+                    generador.siguiente(bloque, 0, bloque.size)
+                    for (i in bloque.indices) pcm[i] = (bloque[i].coerceIn(-1f, 1f) * 32767f).toInt().toShort()
+                    t.write(pcm, 0, pcm.size)
+                }
+            } catch (e: Exception) {
+                // Si el audio falla, se apaga solo.
+            } finally {
+                try { t.stop() } catch (e: Exception) { }
+                t.release()
+            }
+        }
+        h.name = "tono"
+        h.priority = Thread.MAX_PRIORITY
+        hilo = h
+        h.start()
+    }
+
+    fun detener() {
+        activo = false
+        hilo?.let { try { it.join(400) } catch (e: InterruptedException) { } }
+        hilo = null
+        pista = null
+    }
+}

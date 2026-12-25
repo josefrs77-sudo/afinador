@@ -1,0 +1,235 @@
+package com.joseflores.afinador
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+/**
+ * Pruebas del motor con senales inventadas, sin telefono. Cada caso arma una
+ * senal que se parece a una cuerda (o a lo que hay en una habitacion cuando no
+ * suena nada) y comprueba que el motor diga lo que tiene que decir.
+ *
+ * Los generadores imitan cosas concretas: armonicos exactos de f0 con el
+ * decaimiento de una cuerda pulsada, ruido en el ataque, ruido de fondo y el
+ * zumbido de la instalacion electrica, que en Mexico es de 60 Hz.
+ */
+class MotorTest {
+
+    private val fs = 48000
+
+    private fun seno(f: Double, n: Int, amp: Double = 0.3): FloatArray =
+        FloatArray(n) { (amp * sin(2.0 * PI * f * it / fs)).toFloat() }
+
+    private fun armonicos(f: Double, n: Int, ganancias: DoubleArray, amp: Double = 0.25): FloatArray {
+        val out = FloatArray(n)
+        for (i in 0 until n) {
+            var s = 0.0
+            for (h in ganancias.indices) {
+                val fh = f * (h + 1)
+                if (fh < fs * 0.45) s += ganancias[h] * sin(2.0 * PI * fh * i / fs)
+            }
+            out[i] = (s * amp).toFloat()
+        }
+        return out
+    }
+
+    /** Cuerda pulsada: armonicos de f0, ataque con ruido y decaimiento por armonico. */
+    private fun pulsada(f: Double, n: Int, semilla: Int = 5): FloatArray {
+        val rnd = java.util.Random(semilla.toLong())
+        val out = DoubleArray(n)
+        val cuantos = min(24, (9000.0 / f).toInt())
+        for (h in 1..cuantos) {
+            val amp = 1.0 / h.toDouble().pow(1.25)
+            val decaimiento = 2.0 + h * 1.6
+            val fase = rnd.nextDouble() * 2 * PI
+            for (i in 0 until n) {
+                val t = i.toDouble() / fs
+                out[i] += amp * exp(-decaimiento * t) * sin(2.0 * PI * h * f * t + fase)
+            }
+        }
+        val ataque = (0.012 * fs).toInt()
+        for (i in 0 until ataque) {
+            val w = 1.0 - i.toDouble() / ataque
+            out[i] += (rnd.nextDouble() * 2 - 1) * 0.5 * w
+        }
+        var maximo = 0.0
+        for (v in out) if (abs(v) > maximo) maximo = abs(v)
+        val g = 0.4 / maximo
+        return FloatArray(n) { (out[it] * g).toFloat() }
+    }
+
+    private fun ruido(n: Int, amp: Double, semilla: Int = 3): FloatArray {
+        val rnd = java.util.Random(semilla.toLong())
+        return FloatArray(n) { ((rnd.nextDouble() * 2 - 1) * amp).toFloat() }
+    }
+
+    private fun sumar(a: FloatArray, b: FloatArray): FloatArray = FloatArray(a.size) { a[it] + b[it] }
+
+    private fun largo(objetivo: Double): Int {
+        val ventana = Musica.ventana(objetivo, fs)
+        return ventana + 8 * Musica.salto(ventana)
+    }
+
+    /** Alimenta saltos como en la app y devuelve la ultima lectura. */
+    private fun medir(senal: FloatArray, objetivo: Double): Analisis {
+        val d = Detector(fs, 1)
+        val ventana = Musica.ventana(objetivo, fs)
+        val salto = Musica.salto(ventana)
+        var inicio = 0
+        var ultimo = d.analizar(FloatArray(salto), objetivo)
+        while (inicio < senal.size) {
+            val fin = min(senal.size, inicio + salto)
+            val hop = FloatArray(salto)
+            System.arraycopy(senal, inicio, hop, 0, fin - inicio)
+            ultimo = d.analizar(hop, objetivo)
+            inicio += salto
+        }
+        return ultimo
+    }
+
+    private fun comprobar(nombre: String, senal: FloatArray, objetivo: Double, esperado: EstadoLectura, tolerancia: Double = 5.0) {
+        val a = medir(senal, objetivo)
+        assertEquals("$nombre: estado", esperado, a.estado)
+        if (esperado == EstadoLectura.CERCA) {
+            val cents = Musica.cents(a.f0, objetivo)
+            assertTrue("$nombre: se fue a " + cents + " cents", abs(cents) <= tolerancia)
+        }
+    }
+
+    @Test
+    fun cuerdasDeGuitarraAfinadas() {
+        for (midi in listOf(40, 45, 50, 55, 59, 64)) {
+            val f = Musica.frecuencia(midi)
+            comprobar("guitarra midi " + midi, pulsada(f, largo(f)), f, EstadoLectura.CERCA)
+        }
+    }
+
+    @Test
+    fun cuerdasDeBajoAfinadas() {
+        // E1 (41 Hz) es la cuerda mas grave de un bajo de 4.
+        for (midi in listOf(28, 33, 38, 43)) {
+            val f = Musica.frecuencia(midi)
+            comprobar("bajo midi " + midi, pulsada(f, largo(f)), f, EstadoLectura.CERCA)
+        }
+    }
+
+    @Test
+    fun diceBajaYAlta() {
+        val a2 = Musica.frecuencia(45)
+        comprobar("A2 12 cents baja", seno(a2 * 2.0.pow(-12.0 / 1200.0), largo(a2)), a2, EstadoLectura.BAJA)
+        comprobar("A2 12 cents alta", seno(a2 * 2.0.pow(12.0 / 1200.0), largo(a2)), a2, EstadoLectura.ALTA)
+    }
+
+    @Test
+    fun noSeTragaUnaOctava() {
+        val a2 = Musica.frecuencia(45)
+        comprobar("una octava arriba", seno(a2 * 2, largo(a2)), a2, EstadoLectura.OCTAVA_ARRIBA)
+        comprobar("una octava abajo", seno(a2 / 2, largo(a2)), a2, EstadoLectura.OCTAVA_ABAJO)
+    }
+
+    @Test
+    fun elArmonicoFuerteNoManda() {
+        val a2 = Musica.frecuencia(45)
+        // El segundo armonico mas fuerte que la fundamental: el caso que hace
+        // que un afinador se vaya a la octava o al quinto.
+        comprobar("A2 con el 2do armonico fuerte", armonicos(a2, largo(a2), doubleArrayOf(0.5, 1.0, 0.3, 0.2)), a2, EstadoLectura.CERCA)
+        // Fundamental casi tapada por el tercer armonico.
+        val e2 = Musica.frecuencia(40)
+        comprobar("E2 con el 3er armonico fuerte", armonicos(e2, largo(e2), doubleArrayOf(0.4, 0.5, 1.0, 0.4, 0.3)), e2, EstadoLectura.CERCA)
+    }
+
+    @Test
+    fun aguantaRuidoYZumbido() {
+        val a2 = Musica.frecuencia(45)
+        val conRuido = sumar(armonicos(a2, largo(a2), DoubleArray(6) { 1.0 / (it + 1) }), ruido(largo(a2), 0.02))
+        comprobar("A2 con ruido de fondo", conRuido, a2, EstadoLectura.CERCA)
+        // A1 de bajo son 55 Hz y el zumbido de la red en Mexico son 60: estan a
+        // 147 cents uno del otro, y el zumbido se cuela en el microfono.
+        val a1 = Musica.frecuencia(33)
+        val conZumbido = sumar(seno(a1, largo(a1)), seno(60.0, largo(a1), 0.02))
+        comprobar("A1 con zumbido de 60 Hz", conZumbido, a1, EstadoLectura.CERCA)
+    }
+
+    @Test
+    fun elSilencioNoEsUnaNota() {
+        val a2 = Musica.frecuencia(45)
+        assertEquals(EstadoLectura.SILENCIO, medir(FloatArray(largo(a2)), a2).estado)
+        assertEquals(EstadoLectura.SILENCIO, medir(seno(60.0, largo(a2), 0.25), a2).estado)
+        assertEquals(EstadoLectura.SILENCIO, medir(ruido(largo(a2), 0.2), a2).estado)
+    }
+
+    @Test
+    fun laHisteresisNoParpadea() {
+        val a2 = Musica.frecuencia(45)
+        val e = Estabilidad(Musica.bandaEntra(a2), Musica.bandaSale(a2), Musica.sostenidoMs(a2))
+        val afinada = Analisis(EstadoLectura.CERCA, a2, 1.0, 1.0, 0.0, a2, a2, a2, 0.2, 0.2, "ok", 8192, fs)
+        val apenas = Analisis(EstadoLectura.CERCA, a2, 4.5, 1.0, 0.0, a2, a2, a2, 0.2, 0.2, "ok", 8192, fs)
+        val fuera = Analisis(EstadoLectura.BAJA, a2, -9.0, 1.0, 0.0, a2, a2, a2, 0.2, 0.2, "ok", 8192, fs)
+        var t = 0L
+        repeat(5) { t += 120; e.actualizar(afinada, t) }
+        assertEquals(Aviso.AFINADA, e.actualizar(afinada, t + 120))
+        // Dentro de la banda de salida sigue diciendo afinada, aunque ya no este en la de entrada.
+        assertEquals(Aviso.AFINADA, e.actualizar(apenas, t + 240))
+        // Una lectura sola no mueve nada: manda la mediana de las ultimas cinco.
+        assertEquals(Aviso.AFINADA, e.actualizar(fuera, t + 360))
+        e.actualizar(fuera, t + 480)
+        e.actualizar(fuera, t + 600)
+        assertEquals(Aviso.BAJA, e.actualizar(fuera, t + 720))
+    }
+
+    @Test
+    fun elTonoSostenidoSuenaSinCortes() {
+        val f = Musica.frecuencia(45)
+        val g = GeneradorTono(fs, f, Timbre.ORGANO)
+        val bloque = FloatArray(4800)
+        var pico = 0.0
+        var saltos = 0
+        var anterior = 0.0
+        repeat(6) {
+            g.siguiente(bloque, 0, bloque.size)
+            for (v in bloque) {
+                if (abs(v) > pico) pico = abs(v).toDouble()
+                if (abs(v - anterior) > 0.5) saltos++
+                anterior = v.toDouble()
+            }
+        }
+        assertTrue("el tono no debe quedar mudo", pico > 0.05)
+        assertTrue("el tono no debe tener saltos", saltos == 0)
+    }
+
+    @Test
+    fun lasAfinacionesTienenLasCuerdasQueSeTocan() {
+        assertEquals(6, Afinaciones.guitarra.cuerdas.size)
+        assertEquals(4, Afinaciones.bajo4.cuerdas.size)
+        assertEquals(5, Afinaciones.bajo5.cuerdas.size)
+        assertEquals(6, Afinaciones.bajo6.cuerdas.size)
+        assertEquals(40, Afinaciones.guitarra.cuerdas[0].midi)
+        assertEquals(28, Afinaciones.bajo4.cuerdas[0].midi)
+        // La ventana mas chica tiene que contener al menos siete periodos.
+        for (a in Afinaciones.todas) {
+            for (c in a.cuerdas) {
+                val f = Musica.frecuencia(c.midi)
+                val v = Musica.ventana(f, fs)
+                assertTrue("ventana chica para " + c.cientifica, v.toDouble() / fs * f >= 6.5)
+            }
+        }
+    }
+
+    @Test
+    fun losAvisosTienenSonido() {
+        assertTrue(Sonidos.avisoBaja().isNotEmpty())
+        assertTrue(Sonidos.avisoAlta().isNotEmpty())
+        assertTrue(Sonidos.avisoAfinada().isNotEmpty())
+        assertTrue(Sonidos.avisoOctava().isNotEmpty())
+        // Bajar y subir tienen que sonar distinto, o de nada sirve el aviso.
+        assertTrue(!Sonidos.avisoBaja().contentEquals(Sonidos.avisoAlta()))
+    }
+}

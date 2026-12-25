@@ -1,0 +1,58 @@
+# Afinador
+
+Afinador de guitarra y bajo para Android, pensado primero para personas ciegas y
+usable también con la vista.
+
+## Qué hace
+
+- Afina guitarra (Mi 2 a Mi 4) y bajo de 4, 5 y 6 cuerdas por micrófono.
+- Avisa con sonidos: dos notas que suben cuando la cuerda está baja, dos que
+  bajan cuando está alta, un acorde corto cuando está afinada. Los avisos no
+  dependen del lector de pantalla.
+- Dice en voz alta el estado de la cuerda si se activa "Avisos por voz".
+- Tono de referencia sostenido por cuerda: suena hasta que se para, para afinar
+  de oído por batidos. Tres timbres, con órgano suave por defecto.
+- Modo "afinar de oído": solo tonos, sin micrófono.
+- Diagnóstico copiable: qué frecuencia oyó, con qué claridad, de dónde salió la
+  lectura y por qué se descartó cuando se descartó.
+
+## Qué no hace
+
+- No se conecta a internet: la app no pide permiso de red, así que no puede
+  mandar nada a ningún lado.
+- No cambia la referencia: La 4 en 440 Hz.
+- No afina cuerdas al aire de otro instrumento ni detecta acordes.
+
+## Cómo está hecho
+
+El motor no se conforma con el pico más fuerte del espectro:
+
+1. Filtros en flujo (no por ventana): dos trampas de 50 y 60 Hz, un pasa altos
+   por debajo de la cuerda y un pasa bajos muy arriba.
+2. Aplanado del espectro con recorte central antes de medir, para que la
+   resonancia de la caja o un formante no manden en la lectura.
+3. Dos estimaciones independientes del período (la función de sesgo
+   normalizada y el método de YIN). Si no coinciden, la lectura se descarta: no
+   se inventa una nota.
+4. Desajuste bidireccional de Maher y Beauchamp: se prueban la candidata, sus
+   octavas y la propia cuerda, y gana la que explica mejor los armónicos.
+5. Se descarta el zumbido de la red cuando el objetivo no está cerca de 50 ni
+   60 Hz.
+6. Histeresis de dos umbrales y confirmación sostenida antes de decir "afinada".
+
+Las pruebas de `app/src/test` generan señales sintéticas (cuerdas pulsadas con
+armónicos, ruido, zumbido de 60 Hz, octavas y silencio) y comprueban que el
+motor diga lo que corresponde. En guitarra y bajo de 4 cuerdas el error medido
+es menor a un centésimo de semitono.
+
+## Compilar
+
+El repositorio no guarda la llave de firma. El flujo de GitHub Actions
+`.github/workflows/compilar-apk.yml` la toma de los secretos del repositorio
+(`LLAVE_JKS_B64`, `LLAVE_STORE_PASSWORD`, `LLAVE_KEY_ALIAS`,
+`LLAVE_KEY_PASSWORD`) y falla si falta, en vez de publicar un APK que después no
+se pueda actualizar encima.
+
+## Licencia
+
+Apache 2.0. Ver `LICENSE` y `NOTICE`.

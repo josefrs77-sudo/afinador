@@ -1,0 +1,158 @@
+package com.joseflores.afinador
+
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.pow
+import kotlin.math.sin
+
+/** Los tres timbres del tono de referencia. */
+enum class Timbre(val etiqueta: String) {
+    ORGANO("Organo suave"),
+    SENO("Seno puro"),
+    CUERDA("Cuerda sostenida")
+}
+
+/**
+ * Sonidos de la app, generados muestra por muestra (no hay archivos de audio).
+ *
+ * Los avisos son tres, distintos entre si: dos bips que suben cuando la cuerda
+ * esta baja, dos que bajan cuando esta alta, y un acorde suave cuando queda
+ * afinada. Se distinguen de oido sin mirar la pantalla.
+ */
+object Sonidos {
+
+    const val FS = 48000
+
+    fun avisoBaja(): FloatArray = unir(bip(587.33, 70), silencio(40), bip(783.99, 70))
+
+    fun avisoAlta(): FloatArray = unir(bip(783.99, 70), silencio(40), bip(587.33, 70))
+
+    fun avisoAfinada(): FloatArray = acorde(doubleArrayOf(880.0, 1108.73, 1318.51), 420, 0.30)
+
+    fun avisoAfinadaDoble(): FloatArray = unir(bip(880.0, 80), silencio(50), bip(880.0, 80))
+
+    fun avisoOctava(): FloatArray =
+        unir(bip(523.25, 80), silencio(30), bip(440.0, 80), silencio(30), bip(349.23, 120))
+
+    fun bip(frecuencia: Double, ms: Int, amplitud: Double = 0.35, fs: Int = FS): FloatArray {
+        val n = (ms * fs / 1000)
+        val salida = FloatArray(n)
+        val ataque = maxOf(1, (0.006 * fs).toInt())
+        val caida = maxOf(1, (0.030 * fs).toInt())
+        for (i in 0 until n) {
+            val t = i.toDouble() / fs
+            var env = 1.0
+            if (i < ataque) env = i.toDouble() / ataque
+            if (i > n - caida) env = minOf(env, (n - i).toDouble() / caida)
+            salida[i] = (amplitud * env * sin(2.0 * PI * frecuencia * t)).toFloat()
+        }
+        return salida
+    }
+
+    fun acorde(frecuencias: DoubleArray, ms: Int, amplitud: Double, fs: Int = FS): FloatArray {
+        val n = (ms * fs / 1000)
+        val salida = FloatArray(n)
+        val ataque = maxOf(1, (0.012 * fs).toInt())
+        val caida = maxOf(1, (0.120 * fs).toInt())
+        for (i in 0 until n) {
+            var suma = 0.0
+            for (f in frecuencias) suma += sin(2.0 * PI * f * i / fs)
+            suma /= frecuencias.size
+            var env = 1.0
+            if (i < ataque) env = i.toDouble() / ataque
+            if (i > n - caida) env = minOf(env, (n - i).toDouble() / caida)
+            salida[i] = (amplitud * env * suma).toFloat()
+        }
+        return salida
+    }
+
+    fun silencio(ms: Int, fs: Int = FS): FloatArray = FloatArray(ms * fs / 1000)
+
+    fun unir(vararg partes: FloatArray): FloatArray {
+        var total = 0
+        for (p in partes) total += p.size
+        val salida = FloatArray(total)
+        var pos = 0
+        for (p in partes) {
+            System.arraycopy(p, 0, salida, pos, p.size)
+            pos += p.size
+        }
+        return salida
+    }
+}
+
+/**
+ * Tono de referencia sostenido: suena hasta que se pare, no es una muestra que
+ * se apaga. Con un tono sostenido se puede afinar de oido por batidos, que es
+ * el metodo mas exacto y no depende de que la app acierte.
+ *
+ * El organo suave (fundamental y tres armonicos suaves) es el timbre por
+ * defecto: la fundamental manda, asi que no se confunde la octava, y los
+ * armonicos le dan cuerpo para oirlo y para compararlo con la cuerda.
+ */
+class GeneradorTono(
+    private val fs: Int,
+    private val f0: Double,
+    private val timbre: Timbre
+) {
+
+    private class Componente(val frecuencia: Double, val ganancia: Double)
+
+    private val componentes: List<Componente>
+    private val fases: DoubleArray
+    private val ataqueMuestras = maxOf(1, (0.030 * fs).toInt())
+    private var generadas = 0L
+
+    init {
+        val crudos = ArrayList<Componente>()
+        when (timbre) {
+            Timbre.SENO -> crudos.add(Componente(f0, 1.0))
+            Timbre.ORGANO -> {
+                val ganancias = doubleArrayOf(1.0, 0.35, 0.18, 0.10)
+                for (i in ganancias.indices) {
+                    val f = f0 * (i + 1)
+                    if (f < fs * 0.45) crudos.add(Componente(f, ganancias[i]))
+                }
+            }
+            Timbre.CUERDA -> {
+                for (n in 1..8) {
+                    val f = f0 * n
+                    if (f >= fs * 0.45) break
+                    val g = 1.0 / n.toDouble().pow(1.1)
+                    // Dos copias muy poco desafinadas: dan el batido lento de una cuerda.
+                    crudos.add(Componente(f - 0.2, g * 0.5))
+                    crudos.add(Componente(f + 0.2, g * 0.5))
+                }
+            }
+        }
+        // Debajo de 90 Hz el altavoz del telefono no reproduce la fundamental.
+        // Se atenua y se dejan los armonicos: el oido reconstruye la nota.
+        val ajustados = ArrayList<Componente>()
+        for (c in crudos) {
+            var g = c.ganancia
+            if (f0 < 90.0 && timbre != Timbre.SENO && c.frecuencia < f0 * 1.5) g *= 0.25
+            ajustados.add(Componente(c.frecuencia, g))
+        }
+        val suma = ajustados.sumOf { it.ganancia }
+        val escala = if (suma > 0.0) 0.45 / suma else 0.0
+        componentes = ajustados.map { Componente(it.frecuencia, it.ganancia * escala) }
+        fases = DoubleArray(componentes.size)
+    }
+
+    /** Llena el arreglo con el tono, continuando la fase donde quedo. */
+    fun siguiente(destino: FloatArray, desde: Int = 0, cuantas: Int = destino.size) {
+        val dosPi = 2.0 * PI
+        for (i in desde until desde + cuantas) {
+            var muestra = 0.0
+            for (c in componentes.indices) {
+                muestra += componentes[c].ganancia * sin(fases[c])
+                fases[c] += dosPi * componentes[c].frecuencia / fs
+                if (fases[c] > dosPi) fases[c] -= dosPi
+            }
+            var env = 1.0
+            if (generadas < ataqueMuestras) env = generadas.toDouble() / ataqueMuestras
+            destino[i] = (muestra * env).toFloat()
+            generadas++
+        }
+    }
+}

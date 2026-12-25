@@ -1,0 +1,100 @@
+package com.joseflores.afinador
+
+import kotlin.math.ln
+import kotlin.math.pow
+
+/** Una cuerda del instrumento: su numero (como la cuentan los guitarristas) y su nota. */
+data class Cuerda(val numero: Int, val nota: String, val cientifica: String, val midi: Int)
+
+data class Afinacion(val nombre: String, val cuerdas: List<Cuerda>) {
+    val masGrave: Cuerda get() = cuerdas.first()
+}
+
+object Afinaciones {
+
+    val guitarra = Afinacion(
+        "Guitarra",
+        listOf(
+            Cuerda(6, "Mi 2", "E2", 40),
+            Cuerda(5, "La 2", "A2", 45),
+            Cuerda(4, "Re 3", "D3", 50),
+            Cuerda(3, "Sol 3", "G3", 55),
+            Cuerda(2, "Si 3", "B3", 59),
+            Cuerda(1, "Mi 4", "E4", 64)
+        )
+    )
+
+    val bajo4 = Afinacion(
+        "Bajo de 4",
+        listOf(
+            Cuerda(4, "Mi 1", "E1", 28),
+            Cuerda(3, "La 1", "A1", 33),
+            Cuerda(2, "Re 2", "D2", 38),
+            Cuerda(1, "Sol 2", "G2", 43)
+        )
+    )
+
+    val bajo5 = Afinacion(
+        "Bajo de 5",
+        listOf(
+            Cuerda(5, "Si 0", "B0", 23),
+            Cuerda(4, "Mi 1", "E1", 28),
+            Cuerda(3, "La 1", "A1", 33),
+            Cuerda(2, "Re 2", "D2", 38),
+            Cuerda(1, "Sol 2", "G2", 43)
+        )
+    )
+
+    val bajo6 = Afinacion(
+        "Bajo de 6",
+        listOf(
+            Cuerda(6, "Si 0", "B0", 23),
+            Cuerda(5, "Mi 1", "E1", 28),
+            Cuerda(4, "La 1", "A1", 33),
+            Cuerda(3, "Re 2", "D2", 38),
+            Cuerda(2, "Sol 2", "G2", 43),
+            Cuerda(1, "Do 3", "C3", 48)
+        )
+    )
+
+    val todas = listOf(guitarra, bajo4, bajo5, bajo6)
+
+    fun porNombre(nombre: String): Afinacion = todas.firstOrNull { it.nombre == nombre } ?: guitarra
+
+    fun esBajo(a: Afinacion): Boolean = a.nombre.startsWith("Bajo")
+}
+
+object Musica {
+
+    const val A4_DEFECTO = 440.0
+
+    /** Frecuencia de una nota MIDI, con la referencia de La 4 que se elija. */
+    fun frecuencia(midi: Int, a4: Double = A4_DEFECTO): Double =
+        a4 * 2.0.pow((midi - 69) / 12.0)
+
+    /** Diferencia en cents entre dos frecuencias. */
+    fun cents(frecuencia: Double, objetivo: Double): Double =
+        1200.0 * ln(frecuencia / objetivo) / ln(2.0)
+
+    /**
+     * Ventana de analisis: la mas chica que contiene al menos siete periodos de
+     * la nota mas grave que se va a medir. Siete periodos es la regla que usan
+     * los afinadores que funcionan; con menos, una cuerda grave no se puede
+     * medir. Se redondea a potencia de dos para poder usar la FFT.
+     */
+    fun ventana(objetivo: Double, fs: Int = 48000): Int {
+        val minimo = (7.0 * fs / objetivo).toInt()
+        var n = 2048
+        while (n < minimo && n < 16384) n *= 2
+        return n
+    }
+
+    /** Salto entre lecturas: se refresca seguido sin recalcular todo cada bloque. */
+    fun salto(ventana: Int): Int = maxOf(512, ventana / 8)
+
+    fun bandaEntra(objetivo: Double): Double = if (objetivo < 80.0) 6.0 else 5.0
+
+    fun bandaSale(objetivo: Double): Double = if (objetivo < 80.0) 10.0 else 8.0
+
+    fun sostenidoMs(objetivo: Double): Long = if (objetivo < 80.0) 700L else 500L
+}

@@ -1,0 +1,145 @@
+name: Compilar Afinador
+
+# Se corre a mano: un cambio a medias no compila solo. El repositorio es publico,
+# asi que los minutos de Actions no cuestan.
+on:
+  workflow_dispatch:
+    inputs:
+      publicar:
+        description: "Publicar el APK como release al terminar"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: compilar-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compilar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Descargar el codigo
+        uses: actions/checkout@v4
+
+      - name: Preparar Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Cache de la distribucion de Gradle
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/gradle-8.14.3
+          key: gradle-8.14.3-bin
+
+      - name: Preparar Gradle 8.14.3
+        run: |
+          test -x "$RUNNER_TEMP/gradle-8.14.3/bin/gradle" || curl -sSL -o "$RUNNER_TEMP/gradle.zip" https://services.gradle.org/distributions/gradle-8.14.3-bin.zip
+          test -x "$RUNNER_TEMP/gradle-8.14.3/bin/gradle" || unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/gradle-8.14.3/bin" >> "$GITHUB_PATH"
+
+      - name: Cache del SDK de Android
+        uses: actions/cache@v4
+        with:
+          path: |
+            /usr/local/lib/android/sdk/platforms/android-36
+            /usr/local/lib/android/sdk/build-tools/35.0.0
+          key: sdk-android36-buildtools35
+
+      - name: Herramientas del SDK de Android
+        run: |
+          SDKMANAGER=$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -n 1)
+          if [ -n "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+            "$SDKMANAGER" "platforms;android-36" "build-tools;35.0.0" > /dev/null 2>&1 || true
+          fi
+
+      # La llave de firma no vive en el repositorio: esta en los secretos y solo
+      # existe en el runner mientras dura la compilacion. Sin ella el APK no se
+      # puede actualizar encima del que ya esta instalado, asi que aqui se falla
+      # en vez de seguir sin firma.
+      - name: Recuperar la llave de firma
+        env:
+          LLAVE_JKS_B64: ${{ secrets.LLAVE_JKS_B64 }}
+          LLAVE_STORE_PASSWORD: ${{ secrets.LLAVE_STORE_PASSWORD }}
+          LLAVE_KEY_ALIAS: ${{ secrets.LLAVE_KEY_ALIAS }}
+          LLAVE_KEY_PASSWORD: ${{ secrets.LLAVE_KEY_PASSWORD }}
+        run: |
+          if [ -z "$LLAVE_JKS_B64" ] || [ -z "$LLAVE_STORE_PASSWORD" ] || [ -z "$LLAVE_KEY_ALIAS" ] || [ -z "$LLAVE_KEY_PASSWORD" ]; then
+            echo "Falta la llave de firma en los secretos del repositorio. No se compila ni se publica."
+            exit 1
+          fi
+          umask 077
+          mkdir -p firma
+          printf '%s' "$LLAVE_JKS_B64" | base64 -d > firma/llave.jks
+          {
+            echo "storePassword=$LLAVE_STORE_PASSWORD"
+            echo "keyAlias=$LLAVE_KEY_ALIAS"
+            echo "keyPassword=$LLAVE_KEY_PASSWORD"
+          } > firma/llave.properties
+          if ! keytool -list -keystore firma/llave.jks -storepass "$LLAVE_STORE_PASSWORD" > /dev/null 2>&1; then
+            echo "La llave descargada no se puede abrir con la contrasena guardada."
+            exit 1
+          fi
+          echo "Llave recuperada desde los secretos del repositorio."
+
+      - name: Pruebas que corren sin telefono
+        run: gradle --no-daemon testDebugUnitTest
+
+      - name: Compilar el APK
+        run: |
+          gradle --no-daemon assembleRelease
+          if [ ! -s app/build/outputs/apk/release/app-release.apk ]; then
+            echo "No se genero el APK de release."
+            exit 1
+          fi
+
+      - name: Guardar el APK como artefacto
+        uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+
+      - name: Revisar la firma y anotar la huella
+        run: |
+          APK=app/build/outputs/apk/release/app-release.apk
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort | tail -n 1)
+          if [ -z "$APKSIGNER" ]; then
+            echo "No se encontro apksigner en el SDK de Android."
+            exit 1
+          fi
+          if ! "$APKSIGNER" verify --print-certs "$APK" > /tmp/firma.txt 2>&1; then
+            echo "El APK no esta firmado o la firma no es valida."
+            cat /tmp/firma.txt
+            exit 1
+          fi
+          HUELLA=$(grep -m1 'certificate SHA-256 digest' /tmp/firma.txt | grep -oE '[0-9a-fA-F:]{64,}' | tr -d ':' | tr 'A-F' 'a-f')
+          echo "Huella SHA-256 de la firma: $HUELLA"
+          echo "SHA-256 del archivo: $(sha256sum "$APK" | cut -d' ' -f1)"
+          {
+            echo "### Afinador, compilacion $GITHUB_RUN_NUMBER"
+            echo ""
+            echo "- Commit: $GITHUB_SHA"
+            echo "- Huella de la firma (SHA-256): $HUELLA"
+            echo "- SHA-256 del APK: $(sha256sum "$APK" | cut -d' ' -f1)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publicar el APK
+        if: github.event_name == 'workflow_dispatch' && inputs.publicar == true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          APK=app/build/outputs/apk/release/app-release.apk
+          HUELLA=$(grep -m1 'certificate SHA-256 digest' /tmp/firma.txt | grep -oE '[0-9a-fA-F:]{64,}' | tr -d ':' | tr 'A-F' 'a-f')
+          SUM=$(sha256sum "$APK" | cut -d' ' -f1)
+          gh release create "build-$GITHUB_RUN_NUMBER" "$APK" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Afinador build $GITHUB_RUN_NUMBER" \
+            --notes "APK generado desde el commit $GITHUB_SHA. Huella de la firma SHA-256: $HUELLA. SHA-256 del archivo: $SUM."
