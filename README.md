@@ -5,7 +5,10 @@ usable también con la vista.
 
 ## Qué hace
 
-- Afina guitarra (Mi 2 a Mi 4) y bajo de 4, 5 y 6 cuerdas por micrófono.
+- Afina guitarra y bajo por micrófono, con estas afinaciones: guitarra estándar
+  (Mi 2 a Mi 4), guitarra en Re grave, guitarra medio tono abajo, DADGAD,
+  guitarra en Sol abierto, bajo de 4, bajo de 5, bajo de 6 y bajo de 4 en Re
+  grave.
 - Avisa con sonidos: dos notas que suben cuando la cuerda está baja, dos que
   bajan cuando está alta, un acorde corto cuando está afinada. Los avisos no
   dependen del lector de pantalla.
@@ -21,7 +24,8 @@ usable también con la vista.
 - No se conecta a internet: la app no pide permiso de red, así que no puede
   mandar nada a ningún lado.
 - No cambia la referencia: La 4 en 440 Hz.
-- No afina cuerdas al aire de otro instrumento ni detecta acordes.
+- No detecta acordes ni afina instrumentos que no estén en la lista.
+- No cambia la referencia de La 4 (440 Hz).
 
 ## Cómo está hecho
 
