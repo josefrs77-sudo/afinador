@@ -38,6 +38,7 @@ data class EstadoUi(
     val escuchando: Boolean = false,
     val modoOido: Boolean = false,
     val aviso: Aviso = Aviso.SILENCIO,
+    val cents: Double = 0.0,
     val mensaje: String = "Toca una cuerda cuando quieras.",
     val detalle: String = "",
     val tonando: Boolean = false,
@@ -85,6 +86,11 @@ fun Pantalla(
                 liveRegion = LiveRegionMode.Polite
                 contentDescription = estado.mensaje
             }
+        )
+        IndicadorAfinacion(
+            cents = estado.cents,
+            aviso = estado.aviso,
+            bandaEntra = Musica.bandaEntra(Musica.frecuencia(cuerda.midi))
         )
         if (estado.detalle.isNotEmpty()) {
             Text(text = estado.detalle, fontSize = 18.sp)

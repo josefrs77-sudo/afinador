@@ -241,7 +241,7 @@ class MainActivity : ComponentActivity() {
         }
         val cambio = aviso != estado.aviso
         runOnUiThread {
-            estado = estado.copy(aviso = aviso, mensaje = mensaje, detalle = detalle)
+            estado = estado.copy(aviso = aviso, mensaje = mensaje, detalle = detalle, cents = if (a.f0 > 0) Musica.cents(a.f0, objetivo) else 0.0)
             if (cambio) {
                 sonarAviso(aviso)
                 hablar(mensaje)
