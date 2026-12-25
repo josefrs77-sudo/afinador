@@ -13,10 +13,6 @@ on:
 permissions:
   contents: write
 
-concurrency:
-  group: compilar-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   compilar:
     runs-on: ubuntu-latest
