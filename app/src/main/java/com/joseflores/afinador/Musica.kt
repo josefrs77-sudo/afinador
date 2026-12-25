@@ -57,7 +57,73 @@ object Afinaciones {
         )
     )
 
-    val todas = listOf(guitarra, bajo4, bajo5, bajo6)
+    /** Re grave: la sexta baja de Mi a Re. */
+    val guitarraReGrave = Afinacion(
+        "Guitarra en Re grave",
+        listOf(
+            Cuerda(6, "Re 2", "D2", 38),
+            Cuerda(5, "La 2", "A2", 45),
+            Cuerda(4, "Re 3", "D3", 50),
+            Cuerda(3, "Sol 3", "G3", 55),
+            Cuerda(2, "Si 3", "B3", 59),
+            Cuerda(1, "Mi 4", "E4", 64)
+        )
+    )
+
+    /** Medio tono abajo: todas las cuerdas bajan un semitono. */
+    val guitarraMedioTonoAbajo = Afinacion(
+        "Guitarra medio tono abajo",
+        listOf(
+            Cuerda(6, "Mi bemol 2", "Eb2", 39),
+            Cuerda(5, "La bemol 2", "Ab2", 44),
+            Cuerda(4, "Re bemol 3", "Db3", 49),
+            Cuerda(3, "Sol bemol 3", "Gb3", 54),
+            Cuerda(2, "Si bemol 3", "Bb3", 58),
+            Cuerda(1, "Mi bemol 4", "Eb4", 63)
+        )
+    )
+
+    /** DADGAD: la afinacion de la musica celta y de mucha guitarra acustica. */
+    val guitarraDadgad = Afinacion(
+        "Guitarra en DADGAD",
+        listOf(
+            Cuerda(6, "Re 2", "D2", 38),
+            Cuerda(5, "La 2", "A2", 45),
+            Cuerda(4, "Re 3", "D3", 50),
+            Cuerda(3, "Sol 3", "G3", 55),
+            Cuerda(2, "La 3", "A3", 57),
+            Cuerda(1, "Re 4", "D4", 62)
+        )
+    )
+
+    /** Sol abierto: la de los bluseros. */
+    val guitarraSolAbierto = Afinacion(
+        "Guitarra en Sol abierto",
+        listOf(
+            Cuerda(6, "Re 2", "D2", 38),
+            Cuerda(5, "Sol 2", "G2", 43),
+            Cuerda(4, "Re 3", "D3", 50),
+            Cuerda(3, "Sol 3", "G3", 55),
+            Cuerda(2, "Si 3", "B3", 59),
+            Cuerda(1, "Re 4", "D4", 62)
+        )
+    )
+
+    /** Bajo en Re grave: la cuarta baja de Mi a Re. */
+    val bajoReGrave = Afinacion(
+        "Bajo de 4 en Re grave",
+        listOf(
+            Cuerda(4, "Re 1", "D1", 26),
+            Cuerda(3, "La 1", "A1", 33),
+            Cuerda(2, "Re 2", "D2", 38),
+            Cuerda(1, "Sol 2", "G2", 43)
+        )
+    )
+
+    val todas = listOf(
+        guitarra, guitarraReGrave, guitarraMedioTonoAbajo, guitarraDadgad, guitarraSolAbierto,
+        bajo4, bajo5, bajo6, bajoReGrave
+    )
 
     fun porNombre(nombre: String): Afinacion = todas.firstOrNull { it.nombre == nombre } ?: guitarra
 
