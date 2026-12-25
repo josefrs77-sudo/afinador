@@ -144,7 +144,10 @@ jobs:
   # que los controles estan. No puede comprobar el sonido ni el microfono de
   # verdad; eso solo se sabe en el telefono de Jose.
   emulador:
-    runs-on: ubuntu-latest
+    # 24.04 y no 26.04: los corredores de 26.04 todavia no tienen la
+    # aceleracion por hardware (KVM) que el emulador necesita, y sin ella el
+    # emulador ni arranca.
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - name: Descargar el codigo
