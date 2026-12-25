@@ -57,6 +57,14 @@ El repositorio no guarda la llave de firma. El flujo de GitHub Actions
 `LLAVE_KEY_PASSWORD`) y falla si falta, en vez de publicar un APK que después no
 se pueda actualizar encima.
 
+## Respaldo de la llave
+
+La compilación deja un respaldo cifrado de la llave de firma
+(`afinador-llave-de-firma.jks.enc`) cifrado con la misma contraseña de la llave,
+y comprueba ahí mismo que descifra y coincide byte por byte con el original. Una
+sola contraseña por app: la de su llave de firma. El respaldo se guarda fuera del
+repositorio, en el teléfono del dueño.
+
 ## Licencia
 
 Apache 2.0. Ver `LICENSE` y `NOTICE`.
