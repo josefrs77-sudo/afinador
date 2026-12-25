@@ -143,3 +143,56 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --title "Afinador build $GITHUB_RUN_NUMBER" \
             --notes "APK generado desde el commit $GITHUB_SHA. Huella de la firma SHA-256: $HUELLA. SHA-256 del archivo: $SUM."
+
+  # Prueba de arranque en un emulador: comprueba que la app abre sin caerse y
+  # que los controles estan. No puede comprobar el sonido ni el microfono de
+  # verdad; eso solo se sabe en el telefono de Jose.
+  emulador:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Descargar el codigo
+        uses: actions/checkout@v4
+
+      - name: Preparar Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Preparar Gradle 8.14.3
+        run: |
+          test -x "$RUNNER_TEMP/gradle-8.14.3/bin/gradle" || curl -sSL -o "$RUNNER_TEMP/gradle.zip" https://services.gradle.org/distributions/gradle-8.14.3-bin.zip
+          test -x "$RUNNER_TEMP/gradle-8.14.3/bin/gradle" || unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/gradle-8.14.3/bin" >> "$GITHUB_PATH"
+
+      - name: Herramientas del SDK de Android
+        run: |
+          SDKMANAGER=$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -n 1)
+          if [ -n "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+            "$SDKMANAGER" "platforms;android-36" "build-tools;35.0.0" > /dev/null 2>&1 || true
+          fi
+
+      - name: Prueba de arranque en el emulador
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          target: default
+          arch: x86_64
+          profile: pixel_5
+          cores: 2
+          disable-animations: true
+          emulator-boot-timeout: 1500
+          emulator-options: -no-window -no-snapshot -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: gradle --no-daemon connectedDebugAndroidTest
+
+      - name: Resumen de las pruebas
+        if: always()
+        run: |
+          for f in app/build/outputs/androidTest-results/connected/debug/*.xml; do
+            [ -e "$f" ] || continue
+            echo "===== $(basename "$f"): $(grep -c '<testcase' "$f") pruebas"
+            grep -A8 '<failure' "$f" | head -n 60 || true
+          done
