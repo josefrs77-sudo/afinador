@@ -62,7 +62,8 @@ fun Pantalla(
     onAlternarVoz: () -> Unit,
     onAbrir: (Dialogo) -> Unit,
     onCerrar: () -> Unit,
-    onCopiar: () -> Unit
+    onCopiar: () -> Unit,
+    onPedirPermiso: () -> Unit
 ) {
     val cuerda = estado.afinacion.cuerdas.getOrNull(estado.indiceCuerda) ?: estado.afinacion.cuerdas[0]
     Column(
@@ -234,11 +235,19 @@ fun Pantalla(
                 }
             },
             confirmButton = {
-                if (estado.dialogo == Dialogo.DIAGNOSTICO) {
-                    TextButton(
+                when (estado.dialogo) {
+                    Dialogo.DIAGNOSTICO -> TextButton(
                         onClick = onCopiar,
                         modifier = Modifier.semantics { contentDescription = "Copiar el diagnostico" }
                     ) { Text("Copiar", fontSize = 18.sp) }
+                    Dialogo.PERMISO -> TextButton(
+                        onClick = onPedirPermiso,
+                        modifier = Modifier.semantics { contentDescription = "Dar permiso del microfono" }
+                    ) { Text("Dar permiso", fontSize = 18.sp) }
+                    else -> TextButton(
+                        onClick = onCerrar,
+                        modifier = Modifier.semantics { contentDescription = "Entendido" }
+                    ) { Text("Entendido", fontSize = 18.sp) }
                 }
             },
             dismissButton = {

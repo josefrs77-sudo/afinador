@@ -78,7 +78,8 @@ class MainActivity : ComponentActivity() {
                         onAlternarVoz = { alternarVoz() },
                         onAbrir = { d -> abrir(d) },
                         onCerrar = { estado = estado.copy(dialogo = Dialogo.NINGUNO) },
-                        onCopiar = { copiar() }
+                        onCopiar = { copiar() },
+                        onPedirPermiso = { pedirPermiso.launch(Manifest.permission.RECORD_AUDIO) }
                     )
                 }
             }
@@ -294,7 +295,6 @@ class MainActivity : ComponentActivity() {
             Dialogo.NINGUNO -> ""
         }
         estado = estado.copy(dialogo = d, textoDialogo = texto)
-        if (d == Dialogo.PERMISO) pedirPermiso.launch(Manifest.permission.RECORD_AUDIO)
     }
 
     private fun copiar() {
