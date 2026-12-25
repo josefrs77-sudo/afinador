@@ -89,6 +89,35 @@ jobs:
           fi
           echo "Llave recuperada desde los secretos del repositorio."
 
+      # El respaldo de la llave se cifra con la MISMA contrasena de la llave, para
+      # que Jose tenga una sola contrasena por app. Se comprueba aqui mismo que
+      # descifra y que el resultado es identico al original; si no, no se sigue.
+      - name: Respaldo cifrado de la llave, con la misma contrasena
+        env:
+          LLAVE_STORE_PASSWORD: ${{ secrets.LLAVE_STORE_PASSWORD }}
+        run: |
+          umask 077
+          openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt \
+            -in firma/llave.jks -out afinador-llave-de-firma.jks.enc \
+            -pass env:LLAVE_STORE_PASSWORD
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 \
+            -in afinador-llave-de-firma.jks.enc -out /tmp/respaldo-comprobado.jks \
+            -pass env:LLAVE_STORE_PASSWORD
+          if ! cmp -s firma/llave.jks /tmp/respaldo-comprobado.jks; then
+            echo "El respaldo no coincide con la llave original. Se para."
+            exit 1
+          fi
+          rm -f /tmp/respaldo-comprobado.jks
+          echo "Respaldo comprobado: descifra y coincide byte por byte con la llave."
+          sha256sum afinador-llave-de-firma.jks.enc
+
+      - name: Guardar el respaldo de la llave como artefacto
+        uses: actions/upload-artifact@v4
+        with:
+          name: respaldo-llave
+          path: afinador-llave-de-firma.jks.enc
+          if-no-files-found: error
+
       - name: Pruebas que corren sin telefono
         run: gradle --no-daemon testDebugUnitTest
 
