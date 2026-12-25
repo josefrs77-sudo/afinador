@@ -9,6 +9,10 @@ on:
         description: "Publicar el APK como release al terminar"
         type: boolean
         default: true
+      emulador:
+        description: "Correr tambien la prueba de arranque en un emulador (necesita aceleracion por hardware)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -143,10 +147,12 @@ jobs:
   # Prueba de arranque en un emulador: comprueba que la app abre sin caerse y
   # que los controles estan. No puede comprobar el sonido ni el microfono de
   # verdad; eso solo se sabe en el telefono de Jose.
+  # Los corredores gratuitos de GitHub no tienen aceleracion por hardware (KVM),
+  # y sin ella el emulador ni arranca: se queda esperando y termina por tiempo
+  # agotado. Por eso esta prueba va apagada por defecto y solo se enciende a
+  # mano, en una maquina que si pueda con el emulador.
   emulador:
-    # 24.04 y no 26.04: los corredores de 26.04 todavia no tienen la
-    # aceleracion por hardware (KVM) que el emulador necesita, y sin ella el
-    # emulador ni arranca.
+    if: github.event_name == 'workflow_dispatch' && inputs.emulador == true
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
