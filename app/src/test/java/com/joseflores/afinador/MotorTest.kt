@@ -5,12 +5,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
  * Pruebas del motor con senales inventadas, sin telefono. Cada caso arma una
@@ -696,5 +698,103 @@ class MotorTest {
         } finally {
             Umbral.sensibilidad = Sensibilidad.NORMAL
         }
+    }
+
+    // --- tono de referencia y fuente de audio
+
+    private fun generar(f0: Double, modo: ModoTono, timbre: Timbre, muestras: Int): FloatArray {
+        val g = GeneradorTono(fs, f0, timbre, modo)
+        val out = FloatArray(muestras)
+        var p = 0
+        while (p < muestras) {
+            val n = min(1024, muestras - p)
+            g.siguiente(out, p, n)
+            p += n
+        }
+        return out
+    }
+
+    private fun rmsDe(m: FloatArray, desde: Int, cuantas: Int): Double {
+        var suma = 0.0
+        for (i in desde until min(m.size, desde + cuantas)) suma += m[i].toDouble() * m[i]
+        return sqrt(suma / cuantas)
+    }
+
+    /** Amplitud de una frecuencia en una ventana (Goertzel de andar por casa). */
+    private fun amplitud(m: FloatArray, desde: Int, cuantas: Int, f: Double): Double {
+        var re = 0.0
+        var im = 0.0
+        for (i in 0 until cuantas) {
+            val t = i.toDouble() / fs
+            val v = m[desde + i].toDouble()
+            re += v * cos(2.0 * PI * f * t)
+            im += v * sin(2.0 * PI * f * t)
+        }
+        return 2.0 * sqrt(re * re + im * im) / cuantas
+    }
+
+    /** Afina un tramo del tono con el mismo motor que usa la app. */
+    private fun medirTramo(m: FloatArray, desde: Int, objetivo: Double): Analisis {
+        val d = Detector(fs, 1)
+        val ventana = Musica.ventana(objetivo, fs)
+        val salto = Musica.salto(ventana)
+        var p = desde
+        var ultimo = d.analizar(FloatArray(salto), objetivo)
+        while (p + salto <= m.size) {
+            val hop = FloatArray(salto)
+            System.arraycopy(m, p, hop, 0, salto)
+            ultimo = d.analizar(hop, objetivo)
+            p += salto
+        }
+        return ultimo
+    }
+
+    @Test
+    fun elTonoPulsadoApuntaALaNotaDesdeElPrimero() {
+        val f = 220.0
+        val muestras = generar(f, ModoTono.PULSADO, Timbre.CUERDA, (4.6 * fs).toInt())
+        // Nada de arranque alto: la nota es la misma al principio, en medio y
+        // en el segundo pulso. Un blanco que se mueve no sirve para afinar.
+        val alPrincipio = medirTramo(muestras, (0.08 * fs).toInt(), f)
+        val enMedio = medirTramo(muestras, (1.4 * fs).toInt(), f)
+        val segundo = medirTramo(muestras, (3.9 * fs).toInt(), f)
+        assertTrue("el primero tiene que dar la nota", alPrincipio.f0 > 0.0)
+        assertEquals("sin arranque alto", 0.0, Musica.cents(alPrincipio.f0, f), 1.0)
+        assertEquals("en medio", 0.0, Musica.cents(enMedio.f0, f), 1.0)
+        assertEquals("en el segundo pulso", 0.0, Musica.cents(segundo.f0, f), 1.0)
+        // Y se calla entre pulso y pulso.
+        val silencio = rmsDe(muestras, (2.9 * fs).toInt(), (0.3 * fs).toInt())
+        assertTrue("entre pulso y pulso tiene que callarse", silencio < 0.001)
+        assertEquals("los nombres", "Pulsado", ModoTono.PULSADO.nombre)
+        assertEquals(ModoTono.SOSTENIDO, ModoTono.PULSADO.siguiente())
+    }
+
+    @Test
+    fun elTonoSostenidoMantieneLaFundamentalYAsientaLasAltas() {
+        val f = 220.0
+        val muestras = generar(f, ModoTono.SOSTENIDO, Timbre.ORGANO, (2.6 * fs).toInt())
+        val ventana = (0.25 * fs).toInt()
+        val fundInicio = amplitud(muestras, (0.15 * fs).toInt(), ventana, f)
+        val fundFinal = amplitud(muestras, (2.2 * fs).toInt(), ventana, f)
+        assertEquals("la fundamental no se mueve", 1.0, fundFinal / fundInicio, 0.05)
+        val altaInicio = amplitud(muestras, (0.15 * fs).toInt(), ventana, 2.0 * f)
+        val altaFinal = amplitud(muestras, (2.2 * fs).toInt(), ventana, 2.0 * f)
+        assertTrue("las parciales altas se asientan", altaFinal < altaInicio * 0.75)
+        assertTrue("y el tono no se apaga", rmsDe(muestras, (2.2 * fs).toInt(), ventana) > 0.01)
+        assertEquals("el predeterminado es sostenido", "Sostenido", ModoTono.SOSTENIDO.nombre)
+        assertEquals(ModoTono.PULSADO, ModoTono.SOSTENIDO.siguiente())
+    }
+
+    @Test
+    fun laFuenteAlternativaSeSaltaLaSinProcesar() {
+        assertEquals("automatico empieza por la sin procesar", Fuente.SIN_PROCESAR, candidatasFuente(false).first())
+        assertTrue("alternativa no usa la sin procesar", !candidatasFuente(true).contains(Fuente.SIN_PROCESAR))
+        assertEquals("siempre queda el microfono de ultimo", Fuente.MICROFONO, candidatasFuente(true).last())
+        assertEquals(Fuente.MICROFONO, candidatasFuente(false).last())
+        assertEquals("Automático", FuenteAudio.AUTOMATICO.nombre)
+        assertEquals("Alternativa", FuenteAudio.ALTERNATIVA.nombre)
+        assertEquals(FuenteAudio.ALTERNATIVA, FuenteAudio.AUTOMATICO.siguiente())
+        assertEquals(FuenteAudio.AUTOMATICO, FuenteAudio.ALTERNATIVA.siguiente())
+        assertEquals("el predeterminado es automatico", FuenteAudio.AUTOMATICO, FuenteAudio.AUTOMATICO.siguiente().siguiente())
     }
 }

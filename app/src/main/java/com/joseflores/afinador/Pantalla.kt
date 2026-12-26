@@ -56,6 +56,8 @@ data class EstadoUi(
     val precision: Precision = Precision.NORMAL,
     val escucha: Escucha = Escucha.AL_AIR,
     val sensibilidad: Sensibilidad = Sensibilidad.NORMAL,
+    val fuenteAudio: FuenteAudio = FuenteAudio.AUTOMATICO,
+    val modoTono: ModoTono = ModoTono.SOSTENIDO,
     val voz: Boolean = false,
     val ventana: Ventana = Ventana.PRINCIPAL,
     val pestana: Pestana = Pestana.SONIDOS,
@@ -84,6 +86,8 @@ fun Pantalla(
     onCambiarPrecision: () -> Unit,
     onCambiarEscucha: () -> Unit,
     onCambiarSensibilidad: () -> Unit,
+    onCambiarFuenteAudio: () -> Unit,
+    onCambiarModoTono: () -> Unit,
     onAbrir: (Dialogo) -> Unit,
     onCerrar: () -> Unit,
     onCopiar: () -> Unit,
@@ -103,7 +107,11 @@ fun Pantalla(
         Box(modifier = Modifier.weight(1f)) {
             when {
                 estado.ventana == Ventana.OPCIONES ->
-                    PantallaOpciones(estado, onElegirAfinacion, onElegirTimbre, onAlternarVoz, onCambiarPrecision, onCambiarEscucha, onCambiarSensibilidad, onAlternarModo, onAbrir, onIrA)
+                    PantallaOpciones(
+                        estado, onElegirAfinacion, onElegirTimbre, onAlternarVoz,
+                        onCambiarPrecision, onCambiarEscucha, onCambiarSensibilidad,
+                        onCambiarFuenteAudio, onCambiarModoTono, onAlternarModo, onAbrir, onIrA
+                    )
                 estado.pestana == Pestana.AUTOMATICO ->
                     PantallaAutomatico(
                         estado, onAlternarEscucha, onIrA, onAlternarChasquidos,
@@ -286,6 +294,8 @@ private fun PantallaOpciones(
     onCambiarPrecision: () -> Unit,
     onCambiarEscucha: () -> Unit,
     onCambiarSensibilidad: () -> Unit,
+    onCambiarFuenteAudio: () -> Unit,
+    onCambiarModoTono: () -> Unit,
     onAlternarModo: () -> Unit,
     onAbrir: (Dialogo) -> Unit,
     onIrA: (Ventana) -> Unit
@@ -371,27 +381,6 @@ private fun PantallaOpciones(
             Text("Escucha: " + estado.escucha.nombre, fontSize = 20.sp)
         }
 
-        Text(
-            "Sensibilidad",
-            fontSize = 20.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.semantics { heading() }
-        )
-        // Alta para guitarra callada o electrica sin amplificar; Normal para
-        // cuarto ruidoso. Se guarda como los otros ajustes.
-        val siguienteSensibilidad = estado.sensibilidad.siguiente()
-        Button(
-            onClick = { onCambiarSensibilidad() },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(56.dp)
-                .semantics {
-                    contentDescription = "Sensibilidad: " + estado.sensibilidad.nombre +
-                        ". Toca para cambiar a " + siguienteSensibilidad.nombre
-                }
-        ) {
-            Text("Sensibilidad: " + estado.sensibilidad.nombre, fontSize = 20.sp)
-        }
 
         Text(
             "Sonidos y avisos",
@@ -426,12 +415,53 @@ private fun PantallaOpciones(
             }
         }
 
+        val siguienteTono = estado.modoTono.siguiente()
+        Button(
+            onClick = { onCambiarModoTono() },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp)
+                .semantics {
+                    contentDescription = "Tono de referencia: " + estado.modoTono.nombre +
+                        ". Toca para cambiar a " + siguienteTono.nombre
+                }
+        ) {
+            Text("Tono de referencia: " + estado.modoTono.nombre, fontSize = 20.sp)
+        }
+
         Text(
             "Micrófono",
             fontSize = 20.sp,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.semantics { heading() }
         )
+        // Los dos ajustes del microfono juntos, en un solo bloque.
+        val siguienteSensibilidad = estado.sensibilidad.siguiente()
+        Button(
+            onClick = { onCambiarSensibilidad() },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp)
+                .semantics {
+                    contentDescription = "Sensibilidad: " + estado.sensibilidad.nombre +
+                        ". Toca para cambiar a " + siguienteSensibilidad.nombre
+                }
+        ) {
+            Text("Sensibilidad: " + estado.sensibilidad.nombre, fontSize = 20.sp)
+        }
+        val siguienteFuente = estado.fuenteAudio.siguiente()
+        Button(
+            onClick = { onCambiarFuenteAudio() },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp)
+                .semantics {
+                    contentDescription = "Fuente de audio: " + estado.fuenteAudio.nombre +
+                        ". Toca para cambiar a " + siguienteFuente.nombre
+                }
+        ) {
+            Text("Fuente de audio: " + estado.fuenteAudio.nombre, fontSize = 20.sp)
+        }
         OutlinedButton(
             onClick = { onAbrir(Dialogo.DIAGNOSTICO) },
             modifier = Modifier

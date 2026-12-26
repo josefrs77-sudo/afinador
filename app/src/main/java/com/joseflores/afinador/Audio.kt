@@ -17,7 +17,11 @@ import android.media.NoiseSuppressor
  * cuerda suena y descolocan la lectura. Si el telefono no la tiene, se usa la
  * que haya y se dice en el diagnostico.
  */
-class CapturaAudio(private val alLeer: (FloatArray, Int) -> Unit) {
+class CapturaAudio(
+    private val alLeer: (FloatArray, Int) -> Unit,
+    /** Alternativa: se salta la fuente sin procesar y se usa la del sistema. */
+    private val alternativa: Boolean = false
+) {
 
     private var hilo: Thread? = null
     @Volatile private var activo = false
@@ -36,13 +40,21 @@ class CapturaAudio(private val alLeer: (FloatArray, Int) -> Unit) {
 
     fun iniciar(): Boolean {
         if (activo) return true
-        val candidatas = listOf(
-            Triple(MediaRecorder.AudioSource.UNPROCESSED, 48000, "sin procesar"),
-            Triple(MediaRecorder.AudioSource.UNPROCESSED, 44100, "sin procesar"),
-            Triple(MediaRecorder.AudioSource.VOICE_RECOGNITION, 48000, "reconocimiento de voz"),
-            Triple(MediaRecorder.AudioSource.MIC, 48000, "microfono normal"),
-            Triple(MediaRecorder.AudioSource.MIC, 44100, "microfono normal")
-        )
+        val candidatas = ArrayList<Triple<Int, Int, String>>()
+        for (fuente in candidatasFuente(alternativa)) {
+            val codigo = when (fuente) {
+                Fuente.SIN_PROCESAR -> MediaRecorder.AudioSource.UNPROCESSED
+                Fuente.VOZ -> MediaRecorder.AudioSource.VOICE_RECOGNITION
+                Fuente.MICROFONO -> MediaRecorder.AudioSource.MIC
+            }
+            val nombre = when (fuente) {
+                Fuente.SIN_PROCESAR -> "sin procesar"
+                Fuente.VOZ -> "reconocimiento de voz"
+                Fuente.MICROFONO -> "microfono normal"
+            }
+            candidatas.add(Triple(codigo, 48000, nombre))
+            candidatas.add(Triple(codigo, 44100, nombre))
+        }
         for (candidata in candidatas) {
             val fuenteAudio = candidata.first
             val tasa = candidata.second
@@ -231,7 +243,12 @@ object Reproductor {
  * Tono sostenido: suena hasta que se para. Es lo que hace falta para afinar de
  * oido por batidos, y lo que Jose pidio en lugar de una muestra que se apaga.
  */
-class TonoSostenido(private val fs: Int, private val f0: Double, private val timbre: Timbre) {
+class TonoSostenido(
+    private val fs: Int,
+    private val f0: Double,
+    private val timbre: Timbre,
+    private val modoTono: ModoTono = ModoTono.SOSTENIDO
+) {
 
     private var hilo: Thread? = null
     @Volatile private var activo = false
@@ -264,7 +281,7 @@ class TonoSostenido(private val fs: Int, private val f0: Double, private val tim
             .build()
         pista = t
         activo = true
-        val generador = GeneradorTono(fs, f0, timbre)
+        val generador = GeneradorTono(fs, f0, timbre, modoTono)
         val bloque = FloatArray(1024)
         val pcm = ShortArray(1024)
         val h = Thread {

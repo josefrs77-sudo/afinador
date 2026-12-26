@@ -25,6 +25,14 @@ class Ajustes(contexto: Context) {
         get() = valor(prefs.getString(CLAVE_SENSIBILIDAD, null), Sensibilidad.NORMAL)
         set(v) { prefs.edit().putString(CLAVE_SENSIBILIDAD, v.name).apply() }
 
+    var fuenteAudio: FuenteAudio
+        get() = valor(prefs.getString(CLAVE_FUENTE, null), FuenteAudio.AUTOMATICO)
+        set(v) { prefs.edit().putString(CLAVE_FUENTE, v.name).apply() }
+
+    var modoTono: ModoTono
+        get() = valor(prefs.getString(CLAVE_TONO, null), ModoTono.SOSTENIDO)
+        set(v) { prefs.edit().putString(CLAVE_TONO, v.name).apply() }
+
     /** Un nombre guardado que ya no existe (version vieja) cae en el predeterminado. */
     private inline fun <reified T : Enum<T>> valor(guardado: String?, porDefecto: T): T {
         if (guardado == null) return porDefecto
@@ -39,5 +47,7 @@ class Ajustes(contexto: Context) {
         const val CLAVE_PRECISION = "precision"
         const val CLAVE_ESCUCHA = "escucha"
         const val CLAVE_SENSIBILIDAD = "sensibilidad"
+        const val CLAVE_FUENTE = "fuente"
+        const val CLAVE_TONO = "tono"
     }
 }

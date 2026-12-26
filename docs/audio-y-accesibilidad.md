@@ -224,3 +224,36 @@ El piso de señal que separa las dos cosas sale de `Umbral.PISO_RMS`, y la
 sensibilidad Alta lo baja para una guitarra callada o una eléctrica sin
 amplificar. En un cuarto ruidoso conviene la Normal: con la Alta se cuela más
 ruido como si fuera cuerda.
+
+## 12. Tono de referencia: sostenido o pulsado
+
+El sostenido es el predeterminado, y no por costumbre. El oído afina por
+batidos: cuando el tono de la app y la cuerda suenan a la vez, el batido se oye
+y se va cerrando al mover la clavija. El batido necesita que los dos tonos
+estén sonando; uno que se apaga cada pocos segundos corta el batido justo
+cuando se está oyendo. Y el oído distingue 2 o 3 cents en batido contra unos 5
+con una nota sola
+(https://blog.strobopro.se/cent-accuracy-why-01-cent-matters/). Davemi ofrece
+los dos modos, plucked string y steady tone
+(https://www.davemi.com/tools/guitar-tuner).
+
+Para que no suene a oscilador pelado, en sostenido las parciales altas se
+asientan: se quedan en el 55 % en 1.2 s, mientras la fundamental no se mueve.
+Así suena a cuerda y el batido sigue igual de firme. La prueba comprueba las
+dos cosas: la fundamental se mantiene dentro del 5 % y la segunda parcial baja
+de verdad.
+
+El pulsado suena 2.5 s, se calla 1.2 s y vuelve. Sale ya en la nota correcta,
+sin el arranque alto del pulso real: la frecuencia es constante desde la
+primera muestra y solo decae la amplitud. Un tono de referencia que arranca
+alto le da al oído un blanco que se mueve, que es exactamente lo que el
+afinador tendría que estar corrigiendo.
+
+## 13. Fuente de audio: automático o alternativa
+
+El ajuste Automático prueba primero la fuente sin procesar y después cae a la
+de reconocimiento de voz y al micrófono normal. Alternativa se salta la sin
+procesar y usa la estándar del sistema: sirve para teléfonos donde esa fuente
+está mal implementada (nivel bajísimo, o no abre) y para comparar cuando una
+cuerda no se deja leer. No hay una tercera opción de forzarla, porque en un
+aparato que no la admite daría error a media afinada.

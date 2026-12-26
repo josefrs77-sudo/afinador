@@ -1,6 +1,7 @@
 package com.joseflores.afinador
 
 import kotlin.math.PI
+import kotlin.math.exp
 import kotlin.math.cos
 import kotlin.math.pow
 import kotlin.math.sin
@@ -150,7 +151,8 @@ object Sonidos {
 class GeneradorTono(
     private val fs: Int,
     private val f0: Double,
-    private val timbre: Timbre
+    private val timbre: Timbre,
+    private val modoTono: ModoTono = ModoTono.SOSTENIDO
 ) {
 
     private class Componente(val frecuencia: Double, val ganancia: Double)
@@ -159,6 +161,21 @@ class GeneradorTono(
     private val fases: DoubleArray
     private val ataqueMuestras = maxOf(1, (0.030 * fs).toInt())
     private var generadas = 0L
+
+    /** Cuales de los componentes son la fundamental: esos no se asientan. */
+    private var fundamental = BooleanArray(0)
+
+    /**
+     * En sostenido las parciales altas se asientan (se quedan en el 55 % en
+     * 1.2 s) y la fundamental no se mueve: asi suena a cuerda en vez de a
+     * oscilador pelado, y el batido se sigue oyendo igual de firme.
+     */
+    private val asentadoMuestras = (1.2 * fs).toLong()
+
+    /** Pulsado: 2.5 s de nota y 1.2 s de silencio, y otra vez. */
+    private val cicloMuestras = (3.7 * fs).toLong()
+    private val notaMuestras = (2.5 * fs).toLong()
+    private val ataquePulsoMuestras = maxOf(1, (0.005 * fs).toInt())
 
     init {
         val crudos = ArrayList<Componente>()
@@ -222,20 +239,51 @@ class GeneradorTono(
         val escala = if (suma > 0.0) 0.45 * compensacion / suma else 0.0
         componentes = ajustados.map { Componente(it.frecuencia, it.ganancia * escala) }
         fases = DoubleArray(componentes.size)
+        fundamental = BooleanArray(componentes.size) { componentes[it].frecuencia < f0 * 1.5 }
     }
 
-    /** Llena el arreglo con el tono, continuando la fase donde quedo. */
+    /**
+     * Llena el arreglo con el tono, continuando la fase donde quedo.
+     *
+     * La frecuencia nunca cambia: ni en el ataque ni en el pulsado. Un tono de
+     * referencia que arranca alto y baja le da al oido un blanco que se mueve,
+     * y el afinador estaria pidiendo perseguir algo que no es la nota.
+     */
     fun siguiente(destino: FloatArray, desde: Int = 0, cuantas: Int = destino.size) {
         val dosPi = 2.0 * PI
         for (i in desde until desde + cuantas) {
             var muestra = 0.0
+            // Cuanto llevan sonando las parciales altas, para asentarlas.
+            val progreso = (generadas.toDouble() / asentadoMuestras).coerceIn(0.0, 1.0)
             for (c in componentes.indices) {
-                muestra += componentes[c].ganancia * sin(fases[c])
+                val ganancia = if (fundamental[c]) {
+                    componentes[c].ganancia
+                } else {
+                    componentes[c].ganancia * (1.0 - 0.45 * progreso)
+                }
+                muestra += ganancia * sin(fases[c])
                 fases[c] += dosPi * componentes[c].frecuencia / fs
                 if (fases[c] > dosPi) fases[c] -= dosPi
             }
             var env = 1.0
-            if (generadas < ataqueMuestras) env = generadas.toDouble() / ataqueMuestras
+            if (modoTono == ModoTono.PULSADO) {
+                val dentro = generadas % cicloMuestras
+                if (dentro >= notaMuestras) {
+                    env = 0.0
+                } else {
+                    val t = dentro.toDouble() / fs
+                    // Ataque corto y caida: las altas se apagan antes, como en
+                    // una cuerda de verdad. La frecuencia no se toca.
+                    val ataque = if (dentro < ataquePulsoMuestras) {
+                        dentro.toDouble() / ataquePulsoMuestras
+                    } else {
+                        1.0
+                    }
+                    env = ataque * exp(-3.0 * t)
+                }
+            } else if (generadas < ataqueMuestras) {
+                env = generadas.toDouble() / ataqueMuestras
+            }
             destino[i] = (muestra * env).toFloat()
             generadas++
         }

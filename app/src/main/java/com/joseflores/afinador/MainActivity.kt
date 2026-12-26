@@ -149,7 +149,9 @@ class MainActivity : ComponentActivity() {
         estado = estado.copy(
             precision = ajustes.precision,
             escucha = ajustes.escucha,
-            sensibilidad = ajustes.sensibilidad
+            sensibilidad = ajustes.sensibilidad,
+            fuenteAudio = ajustes.fuenteAudio,
+            modoTono = ajustes.modoTono
         )
 
         tts = TextToSpeech(this) { resultado ->
@@ -180,6 +182,8 @@ class MainActivity : ComponentActivity() {
                         onCambiarPrecision = { cambiarPrecision() },
                         onCambiarEscucha = { cambiarEscucha() },
                         onCambiarSensibilidad = { cambiarSensibilidad() },
+                        onCambiarFuenteAudio = { cambiarFuenteAudio() },
+                        onCambiarModoTono = { cambiarModoTono() },
                         onAbrir = { d -> abrir(d) },
                         onCerrar = { estado = estado.copy(dialogo = Dialogo.NINGUNO) },
                         onCopiar = { copiar() },
@@ -272,7 +276,7 @@ class MainActivity : ComponentActivity() {
         val c = estado.afinacion.cuerdas.getOrNull(estado.indiceCuerda) ?: return
         val f = Musica.objetivo(c.midi, estado.escucha)
         val etiqueta = if (estado.escucha == Escucha.ARMONICO) c.nota + ", armónico" else c.nota
-        val t = TonoSostenido(48000, f, estado.timbre)
+        val t = TonoSostenido(48000, f, estado.timbre, estado.modoTono)
         tono = t
         t.iniciar()
         // Mientras el tono suena, el microfono no decide nada.
@@ -399,6 +403,38 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
+     * Cambia la fuente de audio. Alternativa se salta la fuente sin procesar:
+     * sirve cuando la de este telefono da un nivel bajisimo o no abre.
+     */
+    private fun cambiarFuenteAudio() {
+        val nueva = estado.fuenteAudio.siguiente()
+        ajustes.fuenteAudio = nueva
+        estado = estado.copy(fuenteAudio = nueva, mensaje = "Fuente de audio: " + nueva.nombre)
+        // Si estaba escuchando, se vuelve a abrir la entrada con la otra fuente.
+        if (estado.escuchandoAuto) {
+            detenerEscuchaAuto()
+            iniciarAuto()
+        } else if (estado.escuchando) {
+            detenerEscucha()
+            iniciarEscucha()
+        }
+        hablar("Fuente de audio: " + nueva.nombre)
+    }
+
+    /** Cambia el tono de referencia entre sostenido y pulsado. */
+    private fun cambiarModoTono() {
+        val nuevo = estado.modoTono.siguiente()
+        ajustes.modoTono = nuevo
+        estado = estado.copy(modoTono = nuevo, mensaje = "Tono de referencia: " + nuevo.nombre)
+        // Si el tono esta sonando, se vuelve a arrancar con el modo nuevo.
+        if (estado.tonando) {
+            pararTono()
+            empezarTono()
+        }
+        hablar("Tono de referencia: " + nuevo.nombre)
+    }
+
+    /**
      * Que se dice cuando no hay lectura: puede que no haya nada, o que haya
      * algo demasiado bajo para medirlo. Para quien no ve la pantalla, la
      * diferencia entre silencio y "acercate" es la diferencia entre pensar que
@@ -463,9 +499,10 @@ class MainActivity : ComponentActivity() {
         diagnostico.afinacion = estado.afinacion.nombre
         diagnostico.cuerda = c.numero.toString() + " " + c.nota
 
-        val cap = CapturaAudio { hop, fs ->
-            procesar(hop, fs)
-        }
+        val cap = CapturaAudio(
+            { hop, fs -> procesar(hop, fs) },
+            alternativa = estado.fuenteAudio == FuenteAudio.ALTERNATIVA
+        )
         if (!cap.iniciar()) {
             estado = estado.copy(
                 error = "No pude abrir el microfono: " + cap.ultimoError,
@@ -531,7 +568,10 @@ class MainActivity : ComponentActivity() {
         diagnostico.afinacion = estado.afinacion.nombre
         diagnostico.cuerda = "automatico"
 
-        val cap = CapturaAudio { hop, fs -> procesarAuto(hop) }
+        val cap = CapturaAudio(
+            { hop, fs -> procesarAuto(hop) },
+            alternativa = estado.fuenteAudio == FuenteAudio.ALTERNATIVA
+        )
         if (!cap.iniciar()) {
             estado = estado.copy(
                 error = "No pude abrir el microfono: " + cap.ultimoError,
