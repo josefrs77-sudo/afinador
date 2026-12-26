@@ -55,6 +55,7 @@ class MainActivity : ComponentActivity() {
     private var cuerdaDetectada = -1
     private var cuerdaFijada = -1
     @Volatile private var ultimoCentsAuto = 0.0
+    private var ultimoNivelVoz = -1
 
     private var ultimaVozMs = 0L
     private var hablando = false
@@ -323,6 +324,7 @@ class MainActivity : ComponentActivity() {
     private fun corregirAuto(indice: Int) {
         cuerdaFijada = indice
         cuerdaDetectada = -1
+        ultimoNivelVoz = -1
         estabilidadAuto?.reiniciar()
         val c = estado.afinacion.cuerdas.getOrNull(indice) ?: return
         estado = estado.copy(cuerdaAuto = indice, notaAuto = c.nota, autoSegura = true)
@@ -416,6 +418,7 @@ class MainActivity : ComponentActivity() {
         Reproductor.callar()
         objetivoAuto = Musica.frecuencia(estado.afinacion.masGrave.midi)
         cuerdaDetectada = -1
+        ultimoNivelVoz = -1
         diagnostico.limpiar()
         diagnostico.afinacion = estado.afinacion.nombre
         diagnostico.cuerda = "automatico"
@@ -493,6 +496,7 @@ class MainActivity : ComponentActivity() {
                 Musica.sostenidoMs(objetivoCuerda)
             )
             ultimoAvisoEmitido = Aviso.SILENCIO
+            ultimoNivelVoz = -1
             runOnUiThread {
                 estado = estado.copy(
                     cuerdaAuto = indice,
@@ -518,11 +522,15 @@ class MainActivity : ComponentActivity() {
 
         val cambio = aviso != ultimoAvisoEmitido
         if (cambio) ultimoAvisoEmitido = aviso
+        // La voz dice cuanto falta, cada vez mas fino, no solo la direccion.
+        val nivel = Voz.nivel(cents)
+        val hablarNivel = nivel != ultimoNivelVoz
+        if (hablarNivel) ultimoNivelVoz = nivel
         val detalle = String.format(Locale.US, "%+.0f cents, %.1f Hz", cents, a.f0)
         runOnUiThread {
             estado = estado.copy(aviso = aviso, cents = cents, detalle = detalle, mensaje = mensajeAuto(aviso, cuerda.nota))
-            if (cambio) {
-                hablarSiConviene(palabraAuto(aviso), estado.vozAuto)
+            if (hablarNivel) {
+                hablarSiConviene(Voz.palabra(nivel), estado.vozAuto)
             }
         }
     }
@@ -538,13 +546,6 @@ class MainActivity : ComponentActivity() {
         Aviso.OCTAVA_ARRIBA -> nota + ": una octava arriba"
     }
 
-    private fun palabraAuto(aviso: Aviso): String = when (aviso) {
-        Aviso.BAJA -> "Baja"
-        Aviso.ALTA -> "Alta"
-        Aviso.AFINADA -> "Afinada"
-        else -> ""
-    }
-
     // --- chasquidos que se frenan al acercarse
 
     private val tareaChasquido = object : Runnable {
@@ -556,7 +557,9 @@ class MainActivity : ComponentActivity() {
                 return
             }
             Reproductor.chasquido()
-            sorderaHastaMs = System.currentTimeMillis() + 8L + 20L
+            // El chasquido entra al microfono: sordera durante el golpe y 10 ms
+            // mas. Con el tope de 8 por segundo son 144 ms por segundo.
+            sorderaHastaMs = System.currentTimeMillis() + 8L + 10L
             reloj.postDelayed(this, (1000.0 / ritmo).toLong().coerceAtLeast(70L))
         }
     }

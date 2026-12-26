@@ -64,9 +64,11 @@ object Sonidos {
      */
     /**
      * Ritmo de los chasquidos del modo automatico, en chasquidos por segundo.
-     * Proporcional al error: 0.6 por cent, con tope de 12 por segundo y minimo
-     * de medio. Por debajo de un cent no hay chasquido: ese silencio es el
-     * equivalente sonoro del estrobo congelado.
+     * Proporcional al error: 0.6 por cent, con tope de 8 por segundo y minimo
+     * de medio. El tope no es 12 porque cada chasquido deja sordo al detector
+     * unos 18 ms: con 8 por segundo se pierde menos de una sexta parte del
+     * tiempo, con 12 se perdia un tercio. Por debajo de un cent no hay
+     * chasquido: ese silencio es el equivalente sonoro del estrobo congelado.
      *
      * No se confunde con los batidos de la cuerda: los batidos van a
      * 0.000578 x frecuencia x cents, que en cuerdas de 41 a 330 Hz es como mucho
@@ -75,7 +77,7 @@ object Sonidos {
     fun ritmoChasquido(cents: Double): Double {
         val error = kotlin.math.abs(cents)
         if (error < 1.0) return 0.0
-        return (0.6 * error).coerceIn(0.5, 12.0)
+        return (0.6 * error).coerceIn(0.5, 8.0)
     }
 
     fun chasquido(fs: Int = FS): FloatArray {

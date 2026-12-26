@@ -319,11 +319,38 @@ class MotorTest {
         assertTrue(Sonidos.ritmoChasquido(2.0) < Sonidos.ritmoChasquido(10.0))
         assertTrue(Sonidos.ritmoChasquido(10.0) < Sonidos.ritmoChasquido(30.0))
         assertEquals("0.6 por cent", 6.0, Sonidos.ritmoChasquido(10.0), 0.01)
-        assertEquals("tope de 12 por segundo", 12.0, Sonidos.ritmoChasquido(200.0), 0.01)
+        assertEquals("tope de 8 por segundo", 8.0, Sonidos.ritmoChasquido(200.0), 0.01)
+        assertEquals("a 20 cents ya esta en el tope", 8.0, Sonidos.ritmoChasquido(20.0), 0.01)
         // Y el chasquido existe, es corto y no es mudo.
         val c = Sonidos.chasquido()
         assertEquals("8 milisegundos", (0.008 * 48000).toInt(), c.size)
         assertTrue("el chasquido no puede ser mudo", c.maxOf { abs(it) } > 0.2f)
+    }
+
+    @Test
+    fun laVozDiceCuantoFalta() {
+        // La cadencia: cada 10 arriba, cada 5 en el medio, cada 1 al final.
+        assertEquals(40, Voz.nivel(45.0))
+        assertEquals(30, Voz.nivel(-32.0))
+        assertEquals(20, Voz.nivel(25.0))
+        assertEquals(15, Voz.nivel(18.0))
+        assertEquals(10, Voz.nivel(11.0))
+        assertEquals(5, Voz.nivel(7.0))
+        assertEquals(4, Voz.nivel(4.6))
+        assertEquals(1, Voz.nivel(1.2))
+        assertEquals("por debajo de un cent ya esta afinada", 0, Voz.nivel(0.4))
+        assertEquals("Cuarenta", Voz.palabra(40))
+        assertEquals("Quince", Voz.palabra(15))
+        assertEquals("Afinada", Voz.palabra(0))
+        // Y bajando el error, los escalones van bajando, nunca al reves.
+        var anterior = 1000
+        var c = 60.0
+        while (c > 0.0) {
+            val n = Voz.nivel(c)
+            assertTrue("el nivel no puede subir al acercarse: " + c + " -> " + n, n <= anterior)
+            anterior = n
+            c -= 0.25
+        }
     }
 
     @Test

@@ -10,8 +10,10 @@ usable también con la vista.
 - **Automático**: no se elige cuerda, la app la reconoce. Muestra un estrobo (dos
   bandas de franjas que se frenan y se quedan quietas cuando la nota está
   afinada) y, para quien no ve, dos casillas: chasquidos que se frenan al
-  acercarse, y voz que dice "baja", "alta" o "afinada". Si la app duda de qué
-  cuerda es, lo dice y se puede corregir con un toque.
+  acercarse, y voz que dice cuántos cents faltan, cada vez más fino (cuarenta,
+  treinta, veinte, quince, diez, cinco, cuatro, tres, dos, uno) y "afinada" al
+  llegar. Si la app duda de qué cuerda es, lo dice y se puede corregir con un
+  toque.
 
 ## Qué hace
 
