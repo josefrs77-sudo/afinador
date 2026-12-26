@@ -892,4 +892,18 @@ class MotorTest {
         assertEquals(FuenteAudio.AUTOMATICO, FuenteAudio.ALTERNATIVA.siguiente())
         assertEquals("el predeterminado es automatico", FuenteAudio.AUTOMATICO, FuenteAudio.AUTOMATICO.siguiente().siguiente())
     }
+
+    @Test
+    fun laVozSeEnciendeSolaSiHayLector() {
+        // Con lector de pantalla, la voz arranca encendida; sin lector, apagada.
+        assertTrue("con lector", LectorPantalla.vozInicial(null, true))
+        assertTrue("sin lector", !LectorPantalla.vozInicial(null, false))
+        // Pero si la persona ya eligio, su eleccion manda sobre la deteccion.
+        assertTrue("el la encendio", LectorPantalla.vozInicial(true, false))
+        assertTrue("el la apago", !LectorPantalla.vozInicial(false, true))
+        // La deteccion: servicios con voz, y el toque por exploracion como apoyo.
+        assertTrue("dos servicios con voz", LectorPantalla.hayVozDelSistema(2, false))
+        assertTrue("solo toque por exploracion", LectorPantalla.hayVozDelSistema(0, true))
+        assertTrue("sin nada", !LectorPantalla.hayVozDelSistema(0, false))
+    }
 }

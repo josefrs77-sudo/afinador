@@ -62,6 +62,7 @@ data class EstadoUi(
     val ventana: Ventana = Ventana.PRINCIPAL,
     val pestana: Pestana = Pestana.SONIDOS,
     val chasquidos: Boolean = true,
+    val avisosSonido: Boolean = true,
     val vozAuto: Boolean = false,
     val escuchandoAuto: Boolean = false,
     val notaAuto: String = "",
@@ -95,6 +96,7 @@ fun Pantalla(
     onIrA: (Ventana) -> Unit,
     onIrAPestana: (Pestana) -> Unit,
     onAlternarChasquidos: () -> Unit,
+    onAlternarAvisosSonido: () -> Unit,
     onAlternarVozAuto: () -> Unit,
     onCorregirAuto: (Int) -> Unit
 ) {
@@ -115,7 +117,7 @@ fun Pantalla(
                 estado.pestana == Pestana.AUTOMATICO ->
                     PantallaAutomatico(
                         estado, onAlternarEscucha, onIrA, onAlternarChasquidos,
-                        onAlternarVozAuto, onCorregirAuto
+                        onAlternarAvisosSonido, onAlternarVozAuto, onCorregirAuto
                     )
                 else ->
                     PantallaSonidos(estado, onElegirCuerda, onAlternarEscucha, onAlternarTono, onIrA)
@@ -532,6 +534,7 @@ private fun PantallaAutomatico(
     onAlternarEscucha: () -> Unit,
     onIrA: (Ventana) -> Unit,
     onAlternarChasquidos: () -> Unit,
+    onAlternarAvisosSonido: () -> Unit,
     onAlternarVozAuto: () -> Unit,
     onCorregirAuto: (Int) -> Unit
 ) {
@@ -607,21 +610,40 @@ private fun PantallaAutomatico(
 
         Card {
             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                // Tres casillas independientes: con las tres marcadas hay sonido
+                // y voz a la vez. Cada una dice en su etiqueta si esta marcada.
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(
                         checked = estado.chasquidos,
                         onCheckedChange = { onAlternarChasquidos() },
-                        modifier = Modifier.semantics { contentDescription = "Chasquidos que se frenan al afinar" }
+                        modifier = Modifier.semantics {
+                            contentDescription = "Chasquidos del estrobo, " +
+                                if (estado.chasquidos) "marcada" else "desmarcada"
+                        }
                     )
-                    Text("  Chasquidos que se frenan al afinar", fontSize = 18.sp)
+                    Text("  Chasquidos del estrobo", fontSize = 18.sp)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(
+                        checked = estado.avisosSonido,
+                        onCheckedChange = { onAlternarAvisosSonido() },
+                        modifier = Modifier.semantics {
+                            contentDescription = "Avisos por sonido, " +
+                                if (estado.avisosSonido) "marcada" else "desmarcada"
+                        }
+                    )
+                    Text("  Avisos por sonido", fontSize = 18.sp)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(
                         checked = estado.vozAuto,
                         onCheckedChange = { onAlternarVozAuto() },
-                        modifier = Modifier.semantics { contentDescription = "Voz que dice baja, alta o afinada" }
+                        modifier = Modifier.semantics {
+                            contentDescription = "Avisos por voz, " +
+                                if (estado.vozAuto) "marcada" else "desmarcada"
+                        }
                     )
-                    Text("  Voz que dice baja, alta o afinada", fontSize = 18.sp)
+                    Text("  Avisos por voz", fontSize = 18.sp)
                 }
             }
         }

@@ -10,6 +10,8 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
+import android.view.accessibility.AccessibilityManager
+import android.view.accessibility.AccessibilityServiceInfo
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -146,12 +148,18 @@ class MainActivity : ComponentActivity() {
         ajustes = Ajustes(this)
         Umbral.precision = ajustes.precision
         Umbral.sensibilidad = ajustes.sensibilidad
+        val hayLector = hayLectorPantalla()
         estado = estado.copy(
             precision = ajustes.precision,
             escucha = ajustes.escucha,
             sensibilidad = ajustes.sensibilidad,
             fuenteAudio = ajustes.fuenteAudio,
-            modoTono = ajustes.modoTono
+            modoTono = ajustes.modoTono,
+            avisosSonido = ajustes.avisosSonido,
+            // La voz arranca encendida si hay lector de pantalla, salvo que la
+            // persona ya la haya encendido o apagado a mano: eso manda.
+            voz = LectorPantalla.vozInicial(ajustes.vozElegida, hayLector),
+            vozAuto = LectorPantalla.vozInicial(ajustes.vozAutoElegida, hayLector)
         )
 
         tts = TextToSpeech(this) { resultado ->
@@ -191,6 +199,7 @@ class MainActivity : ComponentActivity() {
                         onIrA = { v -> estado = estado.copy(ventana = v) },
                         onIrAPestana = { p -> cambiarPestana(p) },
                         onAlternarChasquidos = { alternarChasquidos() },
+                        onAlternarAvisosSonido = { alternarAvisosSonido() },
                         onAlternarVozAuto = { alternarVozAuto() },
                         onCorregirAuto = { i -> corregirAuto(i) }
                     )
@@ -246,6 +255,7 @@ class MainActivity : ComponentActivity() {
 
     private fun alternarVoz() {
         val nuevo = !estado.voz
+        ajustes.vozElegida = nuevo
         estado = estado.copy(voz = nuevo)
         hablar(if (nuevo) "Avisos por voz encendidos." else "Avisos por voz apagados.")
     }
@@ -341,10 +351,37 @@ class MainActivity : ComponentActivity() {
         hablar(if (nuevo) "Chasquidos encendidos" else "Chasquidos apagados")
     }
 
+    private fun alternarAvisosSonido() {
+        val nuevo = !estado.avisosSonido
+        ajustes.avisosSonido = nuevo
+        estado = estado.copy(avisosSonido = nuevo)
+        if (nuevo) {
+            // Que se oiga el aviso que se acaba de encender.
+            sonarAviso(Aviso.BAJA)
+        }
+        hablar(if (nuevo) "Avisos por sonido, marcada" else "Avisos por sonido, desmarcada")
+    }
+
     private fun alternarVozAuto() {
         val nuevo = !estado.vozAuto
+        ajustes.vozAutoElegida = nuevo
         estado = estado.copy(vozAuto = nuevo)
         hablar(if (nuevo) "Voz encendida" else "Voz apagada")
+    }
+
+    /**
+     * Si hay un lector de pantalla con voz corriendo. Manda la lista de
+     * servicios de accesibilidad que dan voz; el toque por exploracion cuenta
+     * como senal de apoyo.
+     */
+    private fun hayLectorPantalla(): Boolean {
+        return try {
+            val am = getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager
+            val conVoz = am.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_SPOKEN).size
+            LectorPantalla.hayVozDelSistema(conVoz, am.isTouchExplorationEnabled)
+        } catch (e: Exception) {
+            false
+        }
     }
 
     /**
@@ -722,6 +759,18 @@ class MainActivity : ComponentActivity() {
         val detalle = String.format(Locale.US, "%+.0f cents, %.1f Hz", cents, a.f0)
         runOnUiThread {
             estado = estado.copy(aviso = aviso, cents = cents, detalle = detalle, mensaje = mensajeAuto(aviso))
+            if (cambio && estado.avisosSonido) {
+                val ahoraSonido = System.currentTimeMillis()
+                if (ahoraSonido - ultimoAvisoSonadoMs >= 400L) {
+                    val duracion = sonarAviso(aviso)
+                    if (duracion > 0) {
+                        ultimoAvisoSonadoMs = ahoraSonido
+                        // El microfono oye el propio aviso: se deja sordo un
+                        // momento para no contestarse solo.
+                        sorderaHastaMs = ahoraSonido + duracion + 250
+                    }
+                }
+            }
             val dicho = textoVoz
             if (dicho != null) {
                 hablarSiConviene(dicho, estado.vozAuto)
