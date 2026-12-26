@@ -142,3 +142,34 @@ Efecto en la voz: con la ventana en ±2 la cuenta termina en "tres" y de ahí pa
 a "afinada", sin decir "dos" ni "uno". Con la ventana en ±1 sí se oirían. Por eso
 la voz no dice números dentro de la ventana: de ahí se encarga el "afinada", que
 solo sale cuando el estado lo confirma y no por estar cerca.
+
+## 7. El ataque del pulso: los primeros 60 ms no son la cuerda
+
+Al pulsar una cuerda, la vibración grande la estira, sube la tensión y el tono
+arranca alto; después se relaja de forma exponencial hasta el tono de reposo
+(Lee, Smith, Abel y Berners, "Pitch glide analysis and synthesis from recorded
+tones", DAFx 2009, CCRMA: https://dafx.de/paper-archive/2009/papers/paper_86.pdf).
+Es física de la cuerda, no un defecto del micrófono, y es la razón por la que
+las agujas de los afinadores se mueven al pulsar. En los primeros milisegundos
+también está el ruido del dedo o de la uña.
+
+Los afinadores que funcionan no miden ahí: HeyTuner tira los primeros 60 ms
+después del pulso (https://heytuner.com/guides/how-to-tune-by-ear).
+
+En la app: cuando entra una nota nueva (el nivel sube de golpe, o vuelve
+después del silencio), se tiran los primeros `Umbral.ATAQUE_MS` = 60 ms y la
+ventana se vuelve a llenar con lo que viene después. Mientras tanto no hay
+lectura, así que el contador de los 300 ms de "afinada" arranca después del
+ataque y no antes.
+
+## 8. La voz dice la acción, no el estado
+
+"Cinco baja" no se entiende: no se sabe si la cuerda está baja o si hay que
+bajarla. Por eso la voz dice el verbo primero y después el número: "Sube cinco"
+cuando la cuerda está por debajo del tono y hay que subirla, "Baja cinco" cuando
+está por encima. Las dos palabras viven en `Voz.VERBO_SUBE` y `Voz.VERBO_BAJA`.
+
+Después de "Afinada", si el músico sigue afinando, la voz dice los números
+finos sin verbo ("uno", "cero") para poder llegar al cero si quiere; la app
+nunca se lo pide. Esos avisos no tocan la histéresis de salida, que sigue en
+`Umbral.SALIR`.

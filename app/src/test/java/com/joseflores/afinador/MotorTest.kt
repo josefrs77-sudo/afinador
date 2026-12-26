@@ -73,9 +73,15 @@ class MotorTest {
 
     private fun sumar(a: FloatArray, b: FloatArray): FloatArray = FloatArray(a.size) { a[it] + b[it] }
 
+    /**
+     * Largo de una senal de prueba. Tiene que alcanzar para llenar la ventana,
+     * tirar el ataque del pulso y volver a llenarla: la primera lectura sale
+     * despues de eso, no antes.
+     */
     private fun largo(objetivo: Double): Int {
         val ventana = Musica.ventana(objetivo, fs)
-        return ventana + 8 * Musica.salto(ventana)
+        val ataque = (Umbral.ATAQUE_MS * fs / 1000L).toInt()
+        return 2 * ventana + ataque + 6 * Musica.salto(ventana)
     }
 
     /** Alimenta saltos como en la app y devuelve la ultima lectura. */
@@ -449,5 +455,91 @@ class MotorTest {
         assertTrue(Sonidos.avisoOctava().isNotEmpty())
         // Bajar y subir tienen que sonar distinto, o de nada sirve el aviso.
         assertTrue(!Sonidos.avisoBaja().contentEquals(Sonidos.avisoAlta()))
+    }
+
+    @Test
+    fun elAtaqueDelPulsoNoDaLecturaNiEstabilidad() {
+        // Al pulsar, la cuerda arranca alta y con ruido de dedo. Esos primeros
+        // 60 ms no se miden, y el contador de los 300 ms arranca despues.
+        val a2 = Musica.frecuencia(45)
+        val senal = pulsada(a2, 30000)
+        val d = Detector(fs, 1)
+        val ventana = Musica.ventana(a2, fs)
+        val salto = Musica.salto(ventana)
+        val e = Estabilidad(Musica.bandaEntra(a2), Musica.bandaSale(a2), Musica.sostenidoMs(a2))
+        var inicio = 0
+        var t = 0L
+        var saltosAtaque = 0
+        var lecturasEnAtaque = 0
+        var finAtaque = -1L
+        var primeraAfinada = -1L
+        while (inicio < senal.size) {
+            val fin = min(senal.size, inicio + salto)
+            val hop = FloatArray(salto)
+            System.arraycopy(senal, inicio, hop, 0, fin - inicio)
+            val a = d.analizar(hop, a2)
+            t += (salto * 1000L) / fs
+            if (a.enAtaque) {
+                saltosAtaque++
+                if (a.estado != EstadoLectura.SILENCIO || a.f0 > 0.0) lecturasEnAtaque++
+                e.reiniciar()
+                finAtaque = t
+            } else if (a.f0 > 0.0) {
+                val cents = Musica.cents(a.f0, a2)
+                val estado = when {
+                    cents < -Musica.bandaEntra(a2) -> EstadoLectura.BAJA
+                    cents > Musica.bandaEntra(a2) -> EstadoLectura.ALTA
+                    else -> EstadoLectura.CERCA
+                }
+                val aviso = e.actualizar(a.copy(estado = estado, cents = cents), t)
+                if (aviso == Aviso.AFINADA && primeraAfinada < 0) primeraAfinada = t
+            }
+            inicio += salto
+        }
+        assertTrue("el ataque tiene que descartarse", saltosAtaque > 0)
+        assertEquals("durante el ataque no hay lectura", 0, lecturasEnAtaque)
+        assertTrue("despues del ataque tiene que haber lectura", primeraAfinada > 0)
+        assertTrue(
+            "no puede declarar afinada antes de 300 ms despues del ataque",
+            primeraAfinada >= finAtaque + Umbral.ESTABLE_MS
+        )
+    }
+
+    @Test
+    fun laVozDiceLaAccionConElVerboPrimero() {
+        // Por debajo del tono hay que subir; por encima, bajar. El verbo va
+        // primero para que no se confunda el estado con la orden.
+        assertEquals("Sube cinco", Voz.accion(-5.0, 5))
+        assertEquals("Baja cinco", Voz.accion(5.0, 5))
+        assertEquals("Sube cuarenta", Voz.accion(-45.0, 40))
+        assertEquals("Baja treinta", Voz.accion(32.0, 30))
+        assertEquals("Sube uno", Voz.accion(-1.0, 1))
+        assertEquals("Baja uno", Voz.accion(1.0, 1))
+        // Las dos palabras viven en constantes, para poder cambiarlas.
+        assertTrue(Voz.accion(-5.0, 5).startsWith(Voz.VERBO_SUBE))
+        assertTrue(Voz.accion(5.0, 5).startsWith(Voz.VERBO_BAJA))
+    }
+
+    @Test
+    fun despuesDeAfinadaSeDicenUnoYCero() {
+        // Dentro de la ventana, el numero fino: uno y cero, sin verbo.
+        assertEquals(2, Voz.fino(1.9))
+        assertEquals(1, Voz.fino(1.4))
+        assertEquals(1, Voz.fino(-1.2))
+        assertEquals(0, Voz.fino(0.4))
+        assertEquals(0, Voz.fino(-0.2))
+        assertEquals("Uno", Voz.palabraFina(1))
+        assertEquals("Cero", Voz.palabraFina(0))
+        // Y la histeresis de salida no se toca: sigue en Umbral.SALIR.
+        val a2 = Musica.frecuencia(45)
+        val e = Estabilidad(Musica.bandaEntra(a2), Musica.bandaSale(a2), Musica.sostenidoMs(a2))
+        var t = 1000L
+        repeat(8) { e.actualizar(lectura(0.0, a2), t); t += 50 }
+        assertEquals(Aviso.AFINADA, e.actualizar(lectura(0.0, a2), t))
+        // Sigue afinando y se acerca al cero: la lectura fina no lo saca del
+        // estado, y solo sale cuando se pasa de 3 cents.
+        assertEquals(Aviso.AFINADA, e.actualizar(lectura(1.4, a2), t + 50))
+        assertEquals(Aviso.AFINADA, e.actualizar(lectura(2.9, a2), t + 100))
+        assertEquals("dentro de 3 cents sigue afinada", Aviso.AFINADA, e.actualizar(lectura(2.9, a2), t + 150))
     }
 }

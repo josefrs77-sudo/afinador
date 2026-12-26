@@ -33,4 +33,19 @@ object Umbral {
      * decir "Afinada" y despues arrepentirse.
      */
     const val ESTABLE_MS = 300L
+
+    /**
+     * Cuanto se descarta al entrar una nota nueva.
+     *
+     * Al pulsar, la vibracion grande estira la cuerda, sube la tension y el
+     * tono arranca alto; despues se relaja y baja. Es fisica de la cuerda, no
+     * un defecto del microfono (paper de CCRMA, DAFx 2009), y por eso el otro
+     * afinador "se mueve" al pulsar. Ademas en los primeros milisegundos esta
+     * el ruido del dedo o de la una. Los afinadores que funcionan no miden ahi:
+     * HeyTuner tira los primeros 60 ms.
+     *
+     * Con esto el contador de [ESTABLE_MS] arranca despues del ataque, no
+     * antes.
+     */
+    const val ATAQUE_MS = 60L
 }

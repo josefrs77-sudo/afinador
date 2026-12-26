@@ -26,7 +26,9 @@ data class Analisis(
     val rmsEntrada: Double,
     val motivo: String,
     val ventana: Int,
-    val fsAnalisis: Int
+    val fsAnalisis: Int,
+    /** La nota acaba de entrar: todavia se esta descartando el ataque. */
+    val enAtaque: Boolean = false
 )
 
 /**
@@ -66,6 +68,7 @@ class Detector(
     private var llenado = 0
     private var rmsSuave = 0.0
     private var saltarMuestras = 0
+    private var esperandoAtaque = false
 
     var depurar = false
 
@@ -77,6 +80,7 @@ class Detector(
         llenado = 0
         rmsSuave = 0.0
         saltarMuestras = 0
+        esperandoAtaque = false
     }
 
     /** Entrega muestras nuevas (un salto) y devuelve la lectura de la ventana completa. */
@@ -107,16 +111,26 @@ class Detector(
         for (v in nuevas) sumaEntrada += v.toDouble() * v.toDouble()
         val rmsEntrada = if (nuevas.isNotEmpty()) sqrt(sumaEntrada / nuevas.size) else 0.0
 
-        if (llenado < ventana) return vacio("llenando la ventana", rmsEntrada)
+        if (llenado < ventana) return vacio("llenando la ventana", rmsEntrada, ataque = esperandoAtaque)
 
-        // Saltar el ataque: la cuerda arranca alta y se asienta.
-        if (rmsSuave > pisoRms && rmsEntrada > rmsSuave * 3.0 && rmsEntrada > pisoRms * 4.0) {
-            saltarMuestras = (0.060 * fs).toInt()
+        // Descartar el ataque del pulso. Entra una nota nueva cuando el nivel
+        // sube de golpe, o cuando vuelve despues del silencio. Esos primeros
+        // milisegundos no son la cuerda: son el dedo, y el tono que arranca
+        // alto porque la cuerda estirada tiene mas tension. Se tiran las
+        // muestras y la ventana se vuelve a llenar con lo que viene despues.
+        val muestrasAtaque = (Umbral.ATAQUE_MS * fs / 1000L).toInt()
+        val entraNota = rmsEntrada > pisoRms * 4.0 &&
+            (rmsSuave <= pisoRms * 4.0 || rmsEntrada > rmsSuave * 3.0)
+        if (entraNota && saltarMuestras <= 0 && !esperandoAtaque) {
+            saltarMuestras = muestrasAtaque
+            esperandoAtaque = true
+            llenado = 0
+            buffer = DoubleArray(ventana)
         }
         rmsSuave = if (rmsSuave <= 0.0) rmsEntrada else rmsSuave * 0.8 + rmsEntrada * 0.2
         if (saltarMuestras > 0) {
             saltarMuestras -= nuevas.size
-            return vacio("esperando que se asiente", rmsEntrada)
+            return vacio("descartando el ataque", rmsEntrada, ataque = true)
         }
 
         var sumaFiltrada = 0.0
@@ -126,11 +140,12 @@ class Detector(
             return vacio("silencio o solo ruido", rmsEntrada, rms)
         }
 
+        esperandoAtaque = false
         return analizarVentana(objetivo, rms, rmsEntrada)
     }
 
-    private fun vacio(motivo: String, rmsEntrada: Double = 0.0, rms: Double = 0.0): Analisis =
-        Analisis(EstadoLectura.SILENCIO, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, rms, rmsEntrada, motivo, ventana, fs)
+    private fun vacio(motivo: String, rmsEntrada: Double = 0.0, rms: Double = 0.0, ataque: Boolean = false): Analisis =
+        Analisis(EstadoLectura.SILENCIO, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, rms, rmsEntrada, motivo, ventana, fs, ataque)
 
     private fun analizarVentana(objetivo: Double, rms: Double, rmsEntrada: Double): Analisis {
         val factor = if (objetivo >= 60.0) 1 else 2

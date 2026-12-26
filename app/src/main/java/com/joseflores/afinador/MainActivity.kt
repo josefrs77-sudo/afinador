@@ -56,6 +56,9 @@ class MainActivity : ComponentActivity() {
     private var cuerdaFijada = -1
     @Volatile private var ultimoCentsAuto = 0.0
     private var ultimoNivelVoz = -1
+    /** Ya se dijo "Afinada" para esta nota: ahora tocan los numeros finos. */
+    private var afinadaDicha = false
+    private var ultimoNivelFino = -1
 
     private var ultimaVozMs = 0L
     private var hablando = false
@@ -325,6 +328,8 @@ class MainActivity : ComponentActivity() {
         cuerdaFijada = indice
         cuerdaDetectada = -1
         ultimoNivelVoz = -1
+        afinadaDicha = false
+        ultimoNivelFino = -1
         estabilidadAuto?.reiniciar()
         val c = estado.afinacion.cuerdas.getOrNull(indice) ?: return
         estado = estado.copy(cuerdaAuto = indice, notaAuto = c.nota, autoSegura = true)
@@ -419,6 +424,8 @@ class MainActivity : ComponentActivity() {
         objetivoAuto = Musica.frecuencia(estado.afinacion.masGrave.midi)
         cuerdaDetectada = -1
         ultimoNivelVoz = -1
+        afinadaDicha = false
+        ultimoNivelFino = -1
         diagnostico.limpiar()
         diagnostico.afinacion = estado.afinacion.nombre
         diagnostico.cuerda = "automatico"
@@ -462,6 +469,14 @@ class MainActivity : ComponentActivity() {
             reiniciarEstabilidad = true
             return
         }
+        if (a.enAtaque) {
+            // Todavia es el ataque del pulso: no hay lectura, y el contador de
+            // los 300 ms arranca despues del ataque, no antes.
+            reiniciarEstabilidad = true
+            afinadaDicha = false
+            ultimoNivelFino = -1
+            return
+        }
         if (reiniciarEstabilidad) {
             estabilidadAuto?.reiniciar()
             reiniciarEstabilidad = false
@@ -497,6 +512,8 @@ class MainActivity : ComponentActivity() {
             )
             ultimoAvisoEmitido = Aviso.SILENCIO
             ultimoNivelVoz = -1
+            afinadaDicha = false
+            ultimoNivelFino = -1
             runOnUiThread {
                 estado = estado.copy(
                     cuerdaAuto = indice,
@@ -522,23 +539,45 @@ class MainActivity : ComponentActivity() {
 
         val cambio = aviso != ultimoAvisoEmitido
         if (cambio) ultimoAvisoEmitido = aviso
-        // La voz dice cuanto falta, cada vez mas fino, no solo la direccion.
-        // "Afinada" solo cuando el estado lo confirma, no por estar cerca.
-        val nivel = if (aviso == Aviso.AFINADA) 0 else Voz.nivel(cents)
-        val hablarNivel = if (nivel == 0 && aviso != Aviso.AFINADA) false else nivel != ultimoNivelVoz
-        if (hablarNivel) ultimoNivelVoz = nivel
+        // La voz dice la accion y el numero, con el verbo primero: "Sube
+        // cinco". "Afinada" solo cuando el estado lo confirma, no por estar
+        // cerca. Y despues de "Afinada", si el sigue afinando, se dicen los
+        // numeros finos sin verbo ("uno", "cero") para poder llegar al cero.
+        // Esto no toca la histeresis: la salida sigue en Umbral.SALIR.
+        var textoVoz: String? = null
+        if (aviso == Aviso.AFINADA) {
+            afinadaDicha = true
+            ultimoNivelFino = -1
+            if (ultimoNivelVoz != 0) textoVoz = Voz.palabra(0)
+            ultimoNivelVoz = 0
+        } else if (afinadaDicha && aviso == Aviso.NINGUNO) {
+            val fino = Voz.fino(cents)
+            if (fino != ultimoNivelFino) {
+                // Solo se dicen uno y cero: el dos ya lo cubre el "Afinada".
+                if (fino <= 1) textoVoz = Voz.palabraFina(fino)
+                ultimoNivelFino = fino
+            }
+        } else {
+            if (aviso != Aviso.NINGUNO) afinadaDicha = false
+            val nivel = Voz.nivel(cents)
+            if (nivel != 0 && nivel != ultimoNivelVoz) {
+                textoVoz = Voz.accion(cents, nivel)
+                ultimoNivelVoz = nivel
+            }
+        }
         val detalle = String.format(Locale.US, "%+.0f cents, %.1f Hz", cents, a.f0)
         runOnUiThread {
             estado = estado.copy(aviso = aviso, cents = cents, detalle = detalle, mensaje = mensajeAuto(aviso, cuerda.nota))
-            if (hablarNivel) {
-                hablarSiConviene(Voz.palabra(nivel), estado.vozAuto)
+            val dicho = textoVoz
+            if (dicho != null) {
+                hablarSiConviene(dicho, estado.vozAuto)
             }
         }
     }
 
     private fun mensajeAuto(aviso: Aviso, nota: String): String = when (aviso) {
-        Aviso.BAJA -> nota + ": baja"
-        Aviso.ALTA -> nota + ": alta"
+        Aviso.BAJA -> nota + ": esta baja"
+        Aviso.ALTA -> nota + ": esta alta"
         Aviso.AFINADA -> nota + ": afinada"
         Aviso.NINGUNO -> nota + ": casi"
         Aviso.SILENCIO -> "No te oigo."
@@ -590,6 +629,11 @@ class MainActivity : ComponentActivity() {
         // Mientras la app esta sonando no se decide nada: si se decidiera, el
         // microfono oiria el propio aviso y volveria a sonar.
         if (ahora < sorderaHastaMs) {
+            reiniciarEstabilidad = true
+            return
+        }
+        // Ataque del pulso: los primeros 60 ms no son la cuerda.
+        if (a.enAtaque) {
             reiniciarEstabilidad = true
             return
         }
@@ -652,8 +696,8 @@ class MainActivity : ComponentActivity() {
         val c = estado.afinacion.cuerdas.getOrNull(estado.indiceCuerda)
         val nombre = if (c != null) "Cuerda " + c.numero + ", " + c.nota + ": " else ""
         return when (aviso) {
-            Aviso.BAJA -> nombre + "baja"
-            Aviso.ALTA -> nombre + "alta"
+            Aviso.BAJA -> nombre + "esta baja"
+            Aviso.ALTA -> nombre + "esta alta"
             Aviso.AFINADA -> nombre + "afinada"
             Aviso.OCTAVA_ABAJO -> nombre + "estas una octava abajo"
             Aviso.OCTAVA_ARRIBA -> nombre + "estas una octava arriba"
