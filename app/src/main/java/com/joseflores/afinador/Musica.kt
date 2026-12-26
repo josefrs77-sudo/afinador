@@ -168,18 +168,38 @@ object Musica {
      */
     data class Coincidencia(val indice: Int, val cents: Double, val segura: Boolean)
 
-    fun cuerdaMasCercana(f0: Double, afinacion: Afinacion): Coincidencia? {
+    /**
+     * Frecuencia contra la que se afina una cuerda, segun lo que se escuche.
+     * En armonico es la misma nota una octava arriba.
+     */
+    fun objetivo(midi: Int, escucha: Escucha): Double = frecuencia(midi) * escucha.factor
+
+    fun cuerdaMasCercana(f0: Double, afinacion: Afinacion, escucha: Escucha = Escucha.AL_AIR): Coincidencia? {
         if (f0 <= 0.0) return null
         var mejor = 0
         var mejorCents = Double.MAX_VALUE
         for ((i, c) in afinacion.cuerdas.withIndex()) {
-            val d = cents(f0, frecuencia(c.midi))
+            val d = cents(f0, frecuencia(c.midi) * escucha.factor)
             if (abs(d) < abs(mejorCents)) {
                 mejor = i
                 mejorCents = d
             }
         }
-        return Coincidencia(mejor, mejorCents, abs(mejorCents) <= 100.0)
+        var segura = abs(mejorCents) <= 100.0
+        // En armonico hay un caso que se repite en las afinaciones abiertas: el
+        // armonico de la cuerda grave cae justo donde la cuerda de arriba al
+        // aire (en Re grave, el armonico del Re 2 es el Re 3 de la cuarta). Ahi
+        // no se adivina: se marca dudosa y se le pide la cuerda.
+        if (segura && escucha == Escucha.ARMONICO) {
+            for ((i, c) in afinacion.cuerdas.withIndex()) {
+                if (i == mejor) continue
+                if (abs(cents(f0, frecuencia(c.midi))) <= 15.0) {
+                    segura = false
+                    break
+                }
+            }
+        }
+        return Coincidencia(mejor, mejorCents, segura)
     }
 
     /** Banda de entrada a "afinada". Sale de [Umbral], para que sea una sola constante. */

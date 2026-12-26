@@ -162,6 +162,8 @@ class MainActivity : ComponentActivity() {
                         onAlternarTono = { alternarTono() },
                         onElegirTimbre = { t -> elegirTimbre(t) },
                         onAlternarVoz = { alternarVoz() },
+                        onCambiarPrecision = { cambiarPrecision() },
+                        onCambiarEscucha = { cambiarEscucha() },
                         onAbrir = { d -> abrir(d) },
                         onCerrar = { estado = estado.copy(dialogo = Dialogo.NINGUNO) },
                         onCopiar = { copiar() },
@@ -205,12 +207,13 @@ class MainActivity : ComponentActivity() {
 
     private fun prepararObjetivo() {
         val c = estado.afinacion.cuerdas.getOrNull(estado.indiceCuerda) ?: return
-        objetivo = Musica.frecuencia(c.midi)
+        objetivo = Musica.objetivo(c.midi, estado.escucha)
         detector?.reiniciar()
         estabilidad?.reiniciar()
         ultimoAviso = Aviso.SILENCIO
         diagnostico.afinacion = estado.afinacion.nombre
-        diagnostico.cuerda = c.numero.toString() + " " + c.nota
+        diagnostico.cuerda = c.numero.toString() + " " + c.nota +
+            if (estado.escucha == Escucha.ARMONICO) " (armonico)" else ""
         diagnostico.timbre = etiquetaTimbre(estado.timbre, Musica.frecuencia(c.midi))
     }
 
@@ -251,19 +254,20 @@ class MainActivity : ComponentActivity() {
      */
     private fun empezarTono() {
         val c = estado.afinacion.cuerdas.getOrNull(estado.indiceCuerda) ?: return
-        val f = Musica.frecuencia(c.midi)
+        val f = Musica.objetivo(c.midi, estado.escucha)
+        val etiqueta = if (estado.escucha == Escucha.ARMONICO) c.nota + ", armónico" else c.nota
         val t = TonoSostenido(48000, f, estado.timbre)
         tono = t
         t.iniciar()
         // Mientras el tono suena, el microfono no decide nada.
         sorderaHastaMs = Long.MAX_VALUE
         val mensaje = if (estado.escuchando) {
-            "Tono de " + c.nota + " sonando. Tócala otra vez y sigo escuchando."
+            "Tono de " + etiqueta + " sonando. Tócala otra vez y sigo escuchando."
         } else {
-            "Tono de " + c.nota + " sonando. Suena hasta que lo pares."
+            "Tono de " + etiqueta + " sonando. Suena hasta que lo pares."
         }
         estado = estado.copy(tonando = true, mensaje = mensaje)
-        hablar("Tono de " + c.nota)
+        hablar("Tono de " + etiqueta)
         if (PARAR_TONO_SOLO_MS > 0L) {
             reloj.postDelayed(pararTonoAutomatico, PARAR_TONO_SOLO_MS)
         }
@@ -322,6 +326,56 @@ class MainActivity : ComponentActivity() {
         estado = estado.copy(vozAuto = nuevo)
         hablar(if (nuevo) "Voz encendida" else "Voz apagada")
     }
+
+    /**
+     * Cambia entre Normal y Preciso. Un toque, y la etiqueta dice el valor.
+     *
+     * Las bandas de afinado salen de Umbral, asi que al cambiar el modo se
+     * rehacen las dos estabilidades (la de sonidos y la del automatico): si no,
+     * la que ya estaba andando seguiria con las bandas viejas.
+     */
+    private fun cambiarPrecision() {
+        val nueva = estado.precision.siguiente()
+        Umbral.precision = nueva
+        estado = estado.copy(precision = nueva, mensaje = "Precisión: " + nueva.nombre)
+        prepararObjetivo()
+        // La del automatico se rehace sola cuando cambia la cuerda: se olvida
+        // cual estaba sonando para que la proxima lectura arme bandas nuevas.
+        cuerdaDetectada = -1
+        estabilidadAuto?.reiniciar()
+        hablar("Precisión: " + nueva.nombre)
+    }
+
+    /**
+     * Cambia entre cuerda al aire y armonico del traste 12.
+     *
+     * En armonico el objetivo de cada cuerda es la misma nota una octava
+     * arriba, y el techo del modo automatico sube con el (el armonico de la
+     * primera cuerda de la guitarra ya esta en 659 Hz).
+     */
+    private fun cambiarEscucha() {
+        val nueva = estado.escucha.siguiente()
+        estado = estado.copy(escucha = nueva, mensaje = "Escucha: " + nueva.nombre)
+        prepararObjetivo()
+        cuerdaDetectada = -1
+        estabilidadAuto?.reiniciar()
+        val cap = captura
+        if (cap != null) {
+            detectorAuto = Detector(cap.frecuencia, 1, rangoAmplio = true, techoAmplio = techoAuto())
+        }
+        hablar("Escucha: " + nueva.nombre)
+    }
+
+    /** Hasta donde busca el modo automatico, segun lo que se escuche. */
+    private fun techoAuto(): Double = if (estado.escucha == Escucha.ARMONICO) 1300.0 else 600.0
+
+    /** El nombre de la cuerda, tal como se dice cuando cambia. */
+    private fun etiquetaCuerda(nota: String): String =
+        if (estado.escucha == Escucha.ARMONICO) nota + ": armónico" else nota
+
+    /** El nombre de la cuerda para la voz. */
+    private fun etiquetaHablada(nota: String): String =
+        if (estado.escucha == Escucha.ARMONICO) "el armónico de " + nota else nota
 
     /** Si el musico dice que la cuerda no es la que la app creyo, se fija esa. */
     private fun corregirAuto(indice: Int) {
@@ -421,7 +475,7 @@ class MainActivity : ComponentActivity() {
         }
         pararTono()
         Reproductor.callar()
-        objetivoAuto = Musica.frecuencia(estado.afinacion.masGrave.midi)
+        objetivoAuto = Musica.objetivo(estado.afinacion.masGrave.midi, estado.escucha)
         cuerdaDetectada = -1
         ultimoNivelVoz = -1
         afinadaDicha = false
@@ -440,7 +494,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         captura = cap
-        detectorAuto = Detector(cap.frecuencia, 1, rangoAmplio = true)
+        detectorAuto = Detector(cap.frecuencia, 1, rangoAmplio = true, techoAmplio = techoAuto())
         estabilidadAuto = null
         ultimoAvisoEmitido = Aviso.SILENCIO
         sorderaHastaMs = 0L
@@ -498,10 +552,10 @@ class MainActivity : ComponentActivity() {
             return
         }
 
-        val co = Musica.cuerdaMasCercana(a.f0, estado.afinacion) ?: return
+        val co = Musica.cuerdaMasCercana(a.f0, estado.afinacion, estado.escucha) ?: return
         val indice = if (cuerdaFijada >= 0) cuerdaFijada else co.indice
         val cuerda = estado.afinacion.cuerdas.getOrNull(indice) ?: return
-        val objetivoCuerda = Musica.frecuencia(cuerda.midi)
+        val objetivoCuerda = Musica.objetivo(cuerda.midi, estado.escucha)
 
         if (indice != cuerdaDetectada) {
             cuerdaDetectada = indice
@@ -517,10 +571,16 @@ class MainActivity : ComponentActivity() {
             runOnUiThread {
                 estado = estado.copy(
                     cuerdaAuto = indice,
-                    notaAuto = cuerda.nota,
+                    notaAuto = etiquetaCuerda(cuerda.nota),
                     autoSegura = co.segura || cuerdaFijada >= 0
                 )
-                hablarSiConviene("Ahora " + cuerda.nota, estado.vozAuto)
+                // Si la coincidencia no es de fiar, no se afirma: se pregunta.
+                val dicho = if (co.segura || cuerdaFijada >= 0) {
+                    "Ahora " + etiquetaHablada(cuerda.nota)
+                } else {
+                    "No estoy seguro. ¿Es " + etiquetaHablada(cuerda.nota) + "?"
+                }
+                hablarSiConviene(dicho, estado.vozAuto)
             }
         }
 

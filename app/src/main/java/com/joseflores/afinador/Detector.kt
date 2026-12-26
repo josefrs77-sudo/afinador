@@ -52,7 +52,13 @@ class Detector(
      * es que el error de octava es mas probable, y por eso el modo automatico
      * dice siempre que nota cree oir y deja corregirla.
      */
-    private val rangoAmplio: Boolean = false
+    private val rangoAmplio: Boolean = false,
+    /**
+     * Hasta donde se busca en el modo automatico. En el modo armonico el techo
+     * sube una octava: el armonico de la primera cuerda de la guitarra ya esta
+     * en 659 Hz.
+     */
+    private val techoAmplio: Double = 600.0
 ) {
 
     private val pisoRms = 0.0012
@@ -153,7 +159,7 @@ class Detector(
         val diezmado = if (factor > 1) diezmar(buffer, factor) else buffer
         val blanco = limpiarEspectro(diezmado)
 
-        val techo = if (rangoAmplio) 600.0 else objetivo * 2.05
+        val techo = if (rangoAmplio) techoAmplio else objetivo * 2.05
         val tauMin = max(2, (fsAnalisis / techo).toInt())
         val tauMax = min(diezmado.size / 2 - 2, (fsAnalisis / (objetivo * 0.49)).toInt())
         val correlacion = blanco.size - tauMax - 2

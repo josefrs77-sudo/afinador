@@ -1,8 +1,9 @@
 package com.joseflores.afinador
 
 /**
- * Cuando se declara que la cuerda esta afinada. Dos numeros, y nada mas: se
- * cambian aqui y cambia todo (el estado, la histeresis y la voz).
+ * Cuando se declara que la cuerda esta afinada. Los numeros viven aqui y
+ * cambian todo (el estado, la histeresis y la voz) cuando se cambia el modo de
+ * [Precision].
  *
  * Por que +-2: el estandar de la industria son +-3 cents, los afinadores de
  * pedal +-1 y los de estrobo +-0.1. El oido distingue unos 5 cents en una nota
@@ -15,11 +16,19 @@ package com.joseflores.afinador
  * voz parpadearian con cualquier vibracion de la cuerda.
  */
 object Umbral {
-    /** Cents dentro de los cuales se declara afinada. */
-    const val AFINADA = 2.0
 
-    /** Una vez afinada, no se quita hasta pasarse de esto. */
-    const val SALIR = 3.0
+    /**
+     * El modo en uso. Arranca en [Precision.NORMAL]: quien no configure nada
+     * tiene lo razonable. La pantalla de opciones lo cambia con un toque.
+     */
+    @Volatile
+    var precision: Precision = Precision.NORMAL
+
+    /** Cents dentro de los cuales se declara afinada, segun el modo. */
+    val AFINADA: Double get() = precision.afinada
+
+    /** Una vez afinada, no se quita hasta pasarse de esto: siempre un cent mas. */
+    val SALIR: Double get() = precision.salir
 
     /**
      * Cuanto tiene que mantenerse la lectura dentro de la ventana antes de

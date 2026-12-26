@@ -53,6 +53,8 @@ data class EstadoUi(
     val detalle: String = "",
     val tonando: Boolean = false,
     val timbre: Timbre = Timbre.ORGANO,
+    val precision: Precision = Precision.NORMAL,
+    val escucha: Escucha = Escucha.AL_AIR,
     val voz: Boolean = false,
     val ventana: Ventana = Ventana.PRINCIPAL,
     val pestana: Pestana = Pestana.SONIDOS,
@@ -78,6 +80,8 @@ fun Pantalla(
     onAlternarTono: () -> Unit,
     onElegirTimbre: (Timbre) -> Unit,
     onAlternarVoz: () -> Unit,
+    onCambiarPrecision: () -> Unit,
+    onCambiarEscucha: () -> Unit,
     onAbrir: (Dialogo) -> Unit,
     onCerrar: () -> Unit,
     onCopiar: () -> Unit,
@@ -97,7 +101,7 @@ fun Pantalla(
         Box(modifier = Modifier.weight(1f)) {
             when {
                 estado.ventana == Ventana.OPCIONES ->
-                    PantallaOpciones(estado, onElegirAfinacion, onElegirTimbre, onAlternarVoz, onAlternarModo, onAbrir, onIrA)
+                    PantallaOpciones(estado, onElegirAfinacion, onElegirTimbre, onAlternarVoz, onCambiarPrecision, onCambiarEscucha, onAlternarModo, onAbrir, onIrA)
                 estado.pestana == Pestana.AUTOMATICO ->
                     PantallaAutomatico(
                         estado, onAlternarEscucha, onIrA, onAlternarChasquidos,
@@ -277,6 +281,8 @@ private fun PantallaOpciones(
     onElegirAfinacion: (Afinacion) -> Unit,
     onElegirTimbre: (Timbre) -> Unit,
     onAlternarVoz: () -> Unit,
+    onCambiarPrecision: () -> Unit,
+    onCambiarEscucha: () -> Unit,
     onAlternarModo: () -> Unit,
     onAbrir: (Dialogo) -> Unit,
     onIrA: (Ventana) -> Unit
@@ -316,6 +322,50 @@ private fun PantallaOpciones(
             ) {
                 Text(a.nombre + if (a.nombre == estado.afinacion.nombre) "  (elegida)" else "", fontSize = 18.sp)
             }
+        }
+
+        Text(
+            "Precisión de afinado",
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.semantics { heading() }
+        )
+        // Un solo boton que dice su valor y lo cambia de un toque. No es un
+        // interruptor: "activado" no dice que se gana ni cuanto se exige.
+        val siguiente = estado.precision.siguiente()
+        Button(
+            onClick = { onCambiarPrecision() },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp)
+                .semantics {
+                    contentDescription = "Precisión: " + estado.precision.nombre +
+                        ". Toca para cambiar a " + siguiente.nombre
+                }
+        ) {
+            Text("Precisión: " + estado.precision.nombre, fontSize = 20.sp)
+        }
+
+        Text(
+            "Escucha",
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.semantics { heading() }
+        )
+        // Al aire o el armonico del traste 12. Se anuncia el valor en la misma
+        // etiqueta y se cambia de un toque, como la precision.
+        val siguienteEscucha = estado.escucha.siguiente()
+        Button(
+            onClick = { onCambiarEscucha() },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp)
+                .semantics {
+                    contentDescription = "Escucha: " + estado.escucha.nombre +
+                        ". Toca para cambiar a " + siguienteEscucha.nombre
+                }
+        ) {
+            Text("Escucha: " + estado.escucha.nombre, fontSize = 20.sp)
         }
 
         Text(

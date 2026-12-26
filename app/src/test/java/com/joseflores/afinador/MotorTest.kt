@@ -542,4 +542,136 @@ class MotorTest {
         assertEquals(Aviso.AFINADA, e.actualizar(lectura(2.9, a2), t + 100))
         assertEquals("dentro de 3 cents sigue afinada", Aviso.AFINADA, e.actualizar(lectura(2.9, a2), t + 150))
     }
+
+    @Test
+    fun elModoPrecisoExigeMasYLaSalidaVaUnCentArriba() {
+        val a2 = Musica.frecuencia(45)
+        try {
+            Umbral.precision = Precision.NORMAL
+            assertEquals("normal entra con dos", 2.0, Musica.bandaEntra(a2), 0.001)
+            assertEquals("normal sale con tres", 3.0, Musica.bandaSale(a2), 0.001)
+            Umbral.precision = Precision.PRECISO
+            assertEquals("preciso entra con uno", 1.0, Musica.bandaEntra(a2), 0.001)
+            assertEquals("preciso sale con dos", 2.0, Musica.bandaSale(a2), 0.001)
+            // La salida no se escribe aparte: se calcula, y siempre va un cent arriba.
+            for (p in Precision.values()) {
+                assertEquals("la salida va un cent arriba de la entrada", p.afinada + 1.0, p.salir, 0.0001)
+            }
+            // Ni la estabilidad ni el ataque dependen del modo.
+            assertEquals(300L, Musica.sostenidoMs(a2))
+            assertEquals(300L, Umbral.ESTABLE_MS)
+            assertEquals(60L, Umbral.ATAQUE_MS)
+            // Y el predeterminado es Normal.
+            assertEquals(Precision.NORMAL, Precision.NORMAL.siguiente().siguiente())
+        } finally {
+            Umbral.precision = Precision.NORMAL
+        }
+    }
+
+    @Test
+    fun laVozLlegaADosYAUnoEnElModoPreciso() {
+        try {
+            Umbral.precision = Precision.NORMAL
+            // En normal la cuenta termina en tres antes de "Afinada".
+            assertEquals(3, Voz.nivel(3.4))
+            assertEquals(0, Voz.nivel(1.4))
+            Umbral.precision = Precision.PRECISO
+            // En preciso llega a dos y a uno.
+            assertEquals(2, Voz.nivel(2.4))
+            assertEquals(1, Voz.nivel(1.4))
+            assertEquals("dentro de la ventana no hay numero", 0, Voz.nivel(1.0))
+            assertEquals("Sube dos", Voz.accion(-2.4, Voz.nivel(-2.4)))
+            assertEquals("Baja uno", Voz.accion(1.4, Voz.nivel(1.4)))
+        } finally {
+            Umbral.precision = Precision.NORMAL
+        }
+    }
+
+    @Test
+    fun enModoPrecisoNoDeclaraAfinadaFueraDeUnCent() {
+        val a2 = Musica.frecuencia(45)
+        try {
+            Umbral.precision = Precision.PRECISO
+            val fuera = Estabilidad(Musica.bandaEntra(a2), Musica.bandaSale(a2), Musica.sostenidoMs(a2))
+            var t = 1000L
+            var aviso = Aviso.NINGUNO
+            repeat(10) { aviso = fuera.actualizar(lectura(1.6, a2), t); t += 50 }
+            assertTrue("1.6 cents no es afinada en preciso", aviso != Aviso.AFINADA)
+            val dentro = Estabilidad(Musica.bandaEntra(a2), Musica.bandaSale(a2), Musica.sostenidoMs(a2))
+            var t2 = 1000L
+            var aviso2 = Aviso.NINGUNO
+            repeat(10) { aviso2 = dentro.actualizar(lectura(0.4, a2), t2); t2 += 50 }
+            assertEquals("dentro de un cent si", Aviso.AFINADA, aviso2)
+        } finally {
+            Umbral.precision = Precision.NORMAL
+        }
+    }
+
+    @Test
+    fun elArmonicoApuntaUnaOctavaArriba() {
+        val g = Afinaciones.guitarra
+        assertEquals("al aire no cambia nada", 1.0, Escucha.AL_AIR.factor, 0.0001)
+        assertEquals("armonico es una octava", 2.0, Escucha.ARMONICO.factor, 0.0001)
+        assertEquals(
+            "el objetivo del armonico es el doble",
+            2.0 * Musica.frecuencia(45),
+            Musica.objetivo(45, Escucha.ARMONICO),
+            0.001
+        )
+        // Tocar el armonico de La 2 (220 Hz) tiene que reconocer la cuerda 5.
+        val co = Musica.cuerdaMasCercana(Musica.frecuencia(45) * 2.0, g, Escucha.ARMONICO)!!
+        assertEquals("es la segunda cuerda de la lista", 1, co.indice)
+        assertEquals("afinado", 0.0, co.cents, 0.5)
+        assertTrue("en guitarra estandar no hay duda", co.segura)
+        assertEquals("los nombres de los dos valores", "Cuerda al aire", Escucha.AL_AIR.nombre)
+        assertEquals("Armónico, traste 12", Escucha.ARMONICO.nombre)
+        assertEquals(Escucha.ARMONICO, Escucha.AL_AIR.siguiente())
+        assertEquals(Escucha.AL_AIR, Escucha.ARMONICO.siguiente())
+    }
+
+    @Test
+    fun losCentsNoCambianAlSubirUnaOctava() {
+        // Los cents son una proporcion: el mismo desajuste mide lo mismo en el
+        // fundamental y en el armonico.
+        val f = Musica.frecuencia(45)
+        for (desvio in listOf(-30.0, -7.5, 0.0, 4.0, 25.0)) {
+            val desafinada = f * Math.pow(2.0, desvio / 1200.0)
+            val abajo = Musica.cents(desafinada, f)
+            val arriba = Musica.cents(desafinada * 2.0, f * 2.0)
+            assertEquals("mismo error en las dos octavas", abajo, arriba, 0.0001)
+        }
+    }
+
+    @Test
+    fun enReGraveElArmonicoGraveEsDudoso() {
+        // En Re grave el armonico del Re 2 es el Re 3 de la cuarta cuerda: la
+        // app no puede saber cual de las dos esta sonando, y no debe adivinar.
+        val reGrave = Afinaciones.guitarraReGrave
+        val armonicoDelReGrave = Musica.frecuencia(38) * 2.0
+        val co = Musica.cuerdaMasCercana(armonicoDelReGrave, reGrave, Escucha.ARMONICO)!!
+        assertEquals("cae en la sexta", 0, co.indice)
+        assertTrue("y hay que dudar de ella", !co.segura)
+        // Al aire no hay duda: ese mismo tono es la cuarta cuerda y punto.
+        val alAire = Musica.cuerdaMasCercana(Musica.frecuencia(50), reGrave, Escucha.AL_AIR)!!
+        assertEquals(2, alAire.indice)
+        assertTrue("al aire no hay ambiguedad", alAire.segura)
+    }
+
+    @Test
+    fun elAjusteDeEscuchaNoTocaElUmbral() {
+        try {
+            for (p in Precision.values()) {
+                Umbral.precision = p
+                for (e in Escucha.values()) {
+                    assertEquals("la banda no depende de la escucha", p.afinada, Musica.bandaEntra(Musica.objetivo(45, e)), 0.0001)
+                    assertEquals("la salida tampoco", p.salir, Musica.bandaSale(Musica.objetivo(45, e)), 0.0001)
+                }
+            }
+            Umbral.precision = Precision.NORMAL
+            assertEquals("los 300 ms son los mismos", 300L, Musica.sostenidoMs(Musica.objetivo(45, Escucha.ARMONICO)))
+            assertEquals("y el ataque tambien", 60L, Umbral.ATAQUE_MS)
+        } finally {
+            Umbral.precision = Precision.NORMAL
+        }
+    }
 }

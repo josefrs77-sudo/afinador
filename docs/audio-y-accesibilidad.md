@@ -173,3 +173,24 @@ Después de "Afinada", si el músico sigue afinando, la voz dice los números
 finos sin verbo ("uno", "cero") para poder llegar al cero si quiere; la app
 nunca se lo pide. Esos avisos no tocan la histéresis de salida, que sigue en
 `Umbral.SALIR`.
+
+## 9. Afinar por el armónico del traste 12
+
+El micrófono de un teléfono oye mal el fundamental de las cuerdas graves: el
+altavoz y el micrófono están hechos para la voz, y por debajo de unos 100 Hz la
+respuesta cae y el ruido de la habitación pesa más. Por eso el mi y el la del
+bajo se sienten flojos aunque estén bien, y por eso el ajuste "Escucha" ofrece
+el armónico del traste 12.
+
+El armónico del traste 12 suena la misma nota una octava arriba, donde el
+micrófono sí oye bien. El error en cents es el mismo que el de la cuerda al
+aire: subir una octava multiplica la frecuencia por dos, y los cents son una
+proporción, no una diferencia. Por eso el ajuste no cambia ni la ventana de
+afinado ni la histéresis: solo cambia contra qué frecuencia se compara.
+
+En el modo automático la app reconoce el armónico y dice de qué cuerda es, con
+la misma regla que el resto: solo cuando cambia. Hay un caso en el que no puede
+saberlo y no lo adivina: en las afinaciones abiertas, el armónico de la cuerda
+grave cae justo donde la cuerda de arriba al aire (en Re grave, el armónico del
+Re 2 es el Re 3 de la cuarta cuerda). Ahí marca la coincidencia como dudosa, lo
+dice, y deja corregir la cuerda.
