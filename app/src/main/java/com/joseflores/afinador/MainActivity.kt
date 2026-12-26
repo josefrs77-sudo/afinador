@@ -567,7 +567,7 @@ class MainActivity : ComponentActivity() {
         }
         val detalle = String.format(Locale.US, "%+.0f cents, %.1f Hz", cents, a.f0)
         runOnUiThread {
-            estado = estado.copy(aviso = aviso, cents = cents, detalle = detalle, mensaje = mensajeAuto(aviso, cuerda.nota))
+            estado = estado.copy(aviso = aviso, cents = cents, detalle = detalle, mensaje = mensajeAuto(aviso))
             val dicho = textoVoz
             if (dicho != null) {
                 hablarSiConviene(dicho, estado.vozAuto)
@@ -575,15 +575,20 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun mensajeAuto(aviso: Aviso, nota: String): String = when (aviso) {
-        Aviso.BAJA -> nota + ": esta baja"
-        Aviso.ALTA -> nota + ": esta alta"
-        Aviso.AFINADA -> nota + ": afinada"
-        Aviso.NINGUNO -> nota + ": casi"
+    /**
+     * El aviso, sin el nombre de la cuerda: el nombre se dice solo cuando
+     * cambia (lo dice la linea de la nota detectada). Repetirlo en cada aviso
+     * hace que el lector y la voz digan lo mismo dos veces en cada cambio.
+     */
+    private fun mensajeAuto(aviso: Aviso): String = when (aviso) {
+        Aviso.BAJA -> "Esta baja"
+        Aviso.ALTA -> "Esta alta"
+        Aviso.AFINADA -> "Afinada"
+        Aviso.NINGUNO -> "Casi"
         Aviso.SILENCIO -> "No te oigo."
         Aviso.INESTABLE -> "Lectura inestable, pulsa otra vez."
-        Aviso.OCTAVA_ABAJO -> nota + ": una octava abajo"
-        Aviso.OCTAVA_ARRIBA -> nota + ": una octava arriba"
+        Aviso.OCTAVA_ABAJO -> "Estas una octava abajo"
+        Aviso.OCTAVA_ARRIBA -> "Estas una octava arriba"
     }
 
     // --- chasquidos que se frenan al acercarse
@@ -692,19 +697,19 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun mensajeDe(aviso: Aviso, a: Analisis): String {
-        val c = estado.afinacion.cuerdas.getOrNull(estado.indiceCuerda)
-        val nombre = if (c != null) "Cuerda " + c.numero + ", " + c.nota + ": " else ""
-        return when (aviso) {
-            Aviso.BAJA -> nombre + "esta baja"
-            Aviso.ALTA -> nombre + "esta alta"
-            Aviso.AFINADA -> nombre + "afinada"
-            Aviso.OCTAVA_ABAJO -> nombre + "estas una octava abajo"
-            Aviso.OCTAVA_ARRIBA -> nombre + "estas una octava arriba"
-            Aviso.INESTABLE -> nombre + "lectura inestable, toca de nuevo"
-            Aviso.SILENCIO -> if (a.motivo == "zumbido de la red") "Solo oigo el zumbido de la luz, no la cuerda." else "No te oigo."
-            Aviso.NINGUNO -> nombre + "casi"
-        }
+    /**
+     * El aviso del modo de sonidos, sin el nombre de la cuerda: la cuerda se
+     * dice cuando se elige (al elegirla y al parar su tono), no en cada aviso.
+     */
+    private fun mensajeDe(aviso: Aviso, a: Analisis): String = when (aviso) {
+        Aviso.BAJA -> "Esta baja"
+        Aviso.ALTA -> "Esta alta"
+        Aviso.AFINADA -> "Afinada"
+        Aviso.OCTAVA_ABAJO -> "Estas una octava abajo"
+        Aviso.OCTAVA_ARRIBA -> "Estas una octava arriba"
+        Aviso.INESTABLE -> "Lectura inestable, toca de nuevo"
+        Aviso.SILENCIO -> if (a.motivo == "zumbido de la red") "Solo oigo el zumbido de la luz, no la cuerda." else "No te oigo."
+        Aviso.NINGUNO -> "Casi"
     }
 
     /** Suena el aviso y devuelve cuanto dura, en milisegundos. */
