@@ -38,9 +38,9 @@ class ArranqueTest {
     @Test
     fun tocarUnaCuerdaLaPoneASonar() {
         regla.onNodeWithContentDescription("Cuerda 5, La 2").performClick()
-        regla.onNodeWithContentDescription("Cuerda 5, La 2, sonando").assertExists()
+        regla.onNodeWithContentDescription("Cuerda 5, La 2, tono sonando").assertExists()
         regla.onNodeWithContentDescription("Parar el tono").assertExists()
-        regla.onNodeWithContentDescription("Cuerda 5, La 2, sonando").performClick()
+        regla.onNodeWithContentDescription("Cuerda 5, La 2, tono sonando").performClick()
         regla.onNodeWithContentDescription("Cuerda 5, La 2, elegida").assertExists()
     }
 

@@ -193,20 +193,30 @@ private fun PantallaPrincipal(
         for ((indice, c) in estado.afinacion.cuerdas.withIndex()) {
             val elegida = indice == estado.indiceCuerda
             val sonando = elegida && estado.tonando
+            // El boton dice en cual de los dos estados esta: tono sonando o
+            // escuchando. Asi se sabe que hace el proximo toque sin adivinar.
+            val sufijo = when {
+                sonando -> ", tono sonando"
+                elegida && estado.escuchando -> ", escuchando"
+                elegida -> ", elegida"
+                else -> ""
+            }
+            val visible = when {
+                sonando -> "  (tono sonando)"
+                elegida && estado.escuchando -> "  (escuchando)"
+                elegida -> "  (elegida)"
+                else -> ""
+            }
             Button(
                 onClick = { onElegirCuerda(indice) },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(60.dp)
                     .semantics {
-                        contentDescription = "Cuerda " + c.numero + ", " + c.nota +
-                            if (sonando) ", sonando" else if (elegida) ", elegida" else ""
+                        contentDescription = "Cuerda " + c.numero + ", " + c.nota + sufijo
                     }
             ) {
-                Text(
-                    "Cuerda " + c.numero + ": " + c.nota + if (sonando) "  (sonando)" else if (elegida) "  (elegida)" else "",
-                    fontSize = 20.sp
-                )
+                Text("Cuerda " + c.numero + ": " + c.nota + visible, fontSize = 20.sp)
             }
         }
 

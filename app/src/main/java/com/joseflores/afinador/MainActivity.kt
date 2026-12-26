@@ -227,22 +227,53 @@ class MainActivity : ComponentActivity() {
         if (estado.tonando) pararTono() else empezarTono()
     }
 
+    /**
+     * El tono y el microfono no son excluyentes. Antes, tocar una cuerda apagaba
+     * el microfono y habia que volver a encenderlo: tres pasos para afinar otra
+     * cuerda. Ahora el microfono sigue abierto y solo se queda sordo mientras el
+     * tono suena; al pararlo retoma solo, con la cuerda ya elegida.
+     */
     private fun empezarTono() {
         val c = estado.afinacion.cuerdas.getOrNull(estado.indiceCuerda) ?: return
-        detenerEscucha()
         val f = Musica.frecuencia(c.midi)
         val t = TonoSostenido(48000, f, estado.timbre)
         tono = t
         t.iniciar()
-        estado = estado.copy(tonando = true, mensaje = "Tono de " + c.nota + " sonando. Suena hasta que lo pares.")
+        // Mientras el tono suena, el microfono no decide nada.
+        sorderaHastaMs = Long.MAX_VALUE
+        val mensaje = if (estado.escuchando) {
+            "Tono de " + c.nota + " sonando. Tócala otra vez y sigo escuchando."
+        } else {
+            "Tono de " + c.nota + " sonando. Suena hasta que lo pares."
+        }
+        estado = estado.copy(tonando = true, mensaje = mensaje)
         hablar("Tono de " + c.nota)
+        if (PARAR_TONO_SOLO_MS > 0L) {
+            reloj.postDelayed(pararTonoAutomatico, PARAR_TONO_SOLO_MS)
+        }
     }
 
     private fun pararTono() {
+        reloj.removeCallbacks(pararTonoAutomatico)
         tono?.detener()
         tono = null
-        if (estado.tonando) estado = estado.copy(tonando = false, mensaje = "Tono parado.")
+        // La cola del tono no debe entrar en la proxima lectura.
+        sorderaHastaMs = System.currentTimeMillis() + 300L
+        reiniciarEstabilidad = true
+        if (estado.tonando) {
+            val c = estado.afinacion.cuerdas.getOrNull(estado.indiceCuerda)
+            val nombre = if (c != null) "Cuerda " + c.numero + ", " + c.nota + "." else ""
+            val mensaje = if (estado.escuchando) {
+                "Escuchando. " + nombre
+            } else {
+                "Tono parado."
+            }
+            estado = estado.copy(tonando = false, mensaje = mensaje)
+        }
     }
+
+    private val reloj = android.os.Handler(android.os.Looper.getMainLooper())
+    private val pararTonoAutomatico = Runnable { pararTono() }
 
     private fun alternarEscucha() {
         if (estado.escuchando) detenerEscucha() else empezarAEscuchar()
@@ -463,6 +494,13 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        /**
+         * Si es mayor que cero, el tono se apaga solo a los pocos segundos y el
+         * microfono retoma sin tocar nada. Jose todavia no eligio entre eso y
+         * apagarlo con otro toque, asi que esta apagado.
+         */
+        const val PARAR_TONO_SOLO_MS = 0L
+
         const val TEXTO_PERMISO = "Para oir la cuerda necesito el microfono. No se graba nada y no sale del telefono: la app no tiene permiso de internet. Si prefieres no darlo, puedes afinar de oido con los tonos."
 
         const val TEXTO_AYUDA = "Elige el instrumento y la afinación en Más opciones.\n\n" +
