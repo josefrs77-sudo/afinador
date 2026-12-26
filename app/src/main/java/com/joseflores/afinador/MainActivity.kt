@@ -32,6 +32,20 @@ class MainActivity : ComponentActivity() {
     private var objetivo = 0.0
     private var ultimoAviso = Aviso.SILENCIO
     private var contador = 0
+
+    /**
+     * Hasta cuando la app no debe decidir nada porque esta sonando ella misma.
+     * El microfono va sin procesar (sin cancelacion de eco), asi que todo lo que
+     * suena por el altavoz entra al microfono: si se sigue decidiendo mientras
+     * suena un aviso, la app se oye, se cree una cuerda y vuelve a sonar. Ese
+     * bucle es el ruido de laboratorio.
+     */
+    @Volatile private var sorderaHastaMs = 0L
+    @Volatile private var reiniciarEstabilidad = false
+
+    private var ultimaVozMs = 0L
+    private var hablando = false
+    private var ultimoAvisoEmitido = Aviso.SILENCIO
     private val diagnostico = Diagnostico()
 
     private val pedirPermiso = registerForActivityResult(ActivityResultContracts.RequestPermission()) { concedido ->
@@ -61,6 +75,12 @@ class MainActivity : ComponentActivity() {
             vozLista = resultado == TextToSpeech.SUCCESS
             if (vozLista) {
                 try { tts?.setLanguage(Locale("es", "MX")) } catch (e: Exception) { }
+                tts?.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) { hablando = true }
+                    override fun onDone(utteranceId: String?) { hablando = false }
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(utteranceId: String?) { hablando = false }
+                })
             }
         }
 
@@ -79,7 +99,8 @@ class MainActivity : ComponentActivity() {
                         onAbrir = { d -> abrir(d) },
                         onCerrar = { estado = estado.copy(dialogo = Dialogo.NINGUNO) },
                         onCopiar = { copiar() },
-                        onPedirPermiso = { pedirPermiso.launch(Manifest.permission.RECORD_AUDIO) }
+                        onPedirPermiso = { pedirPermiso.launch(Manifest.permission.RECORD_AUDIO) },
+                        onIrA = { v -> estado = estado.copy(ventana = v) }
                     )
                 }
             }
@@ -99,10 +120,17 @@ class MainActivity : ComponentActivity() {
 
     private fun elegirCuerda(indice: Int) {
         val c = estado.afinacion.cuerdas.getOrNull(indice) ?: return
+        // Tocar la cuerda que ya esta sonando la para; tocar otra la elige y suena.
+        if (indice == estado.indiceCuerda && estado.tonando) {
+            pararTono()
+            return
+        }
         pararTono()
         estado = estado.copy(indiceCuerda = indice, mensaje = "Cuerda " + c.numero + ", " + c.nota + ".", aviso = Aviso.SILENCIO, detalle = "")
-        hablar("Cuerda " + c.numero + ", " + c.nota)
         prepararObjetivo()
+        // Un toque en la cuerda la elige y suena: elegir y despues ir a otro
+        // boton a que suene es un paso de mas.
+        empezarTono()
     }
 
     private fun prepararObjetivo() {
@@ -113,7 +141,7 @@ class MainActivity : ComponentActivity() {
         ultimoAviso = Aviso.SILENCIO
         diagnostico.afinacion = estado.afinacion.nombre
         diagnostico.cuerda = c.numero.toString() + " " + c.nota
-        diagnostico.timbre = nombreTimbre(estado.timbre)
+        diagnostico.timbre = etiquetaTimbre(estado.timbre, Musica.frecuencia(c.midi))
     }
 
     private fun alternarModo() {
@@ -131,12 +159,14 @@ class MainActivity : ComponentActivity() {
 
     private fun elegirTimbre(t: Timbre) {
         estado = estado.copy(timbre = t)
-        diagnostico.timbre = nombreTimbre(t)
+        val f = Musica.frecuencia(estado.afinacion.cuerdas[estado.indiceCuerda].midi)
+        val etiqueta = etiquetaTimbre(t, f)
+        diagnostico.timbre = etiqueta
         if (estado.tonando) {
             pararTono()
             empezarTono()
         }
-        hablar(nombreTimbre(t))
+        hablar(etiqueta)
     }
 
     private fun alternarTono() {
@@ -226,6 +256,20 @@ class MainActivity : ComponentActivity() {
         val e = estabilidad ?: return
         val a = d.analizar(hop, objetivo)
         val ahora = System.currentTimeMillis()
+
+        // Mientras la app esta sonando no se decide nada: si se decidiera, el
+        // microfono oiria el propio aviso y volveria a sonar.
+        if (ahora < sorderaHastaMs) {
+            reiniciarEstabilidad = true
+            return
+        }
+        if (reiniciarEstabilidad) {
+            // Se sale del silencio: el historial de antes ya no vale.
+            e.reiniciar()
+            reiniciarEstabilidad = false
+            ultimoAviso = Aviso.SILENCIO
+        }
+
         val aviso = e.actualizar(a, ahora)
         contador++
         if (aviso != ultimoAviso || contador % 40 == 0) {
@@ -240,12 +284,18 @@ class MainActivity : ComponentActivity() {
         } else {
             ""
         }
-        val cambio = aviso != estado.aviso
+        val cambio = aviso != ultimoAvisoEmitido
+        if (cambio) ultimoAvisoEmitido = aviso
         runOnUiThread {
             estado = estado.copy(aviso = aviso, mensaje = mensaje, detalle = detalle, cents = if (a.f0 > 0) Musica.cents(a.f0, objetivo) else 0.0)
             if (cambio) {
-                sonarAviso(aviso)
-                hablar(mensaje)
+                val duracion = sonarAviso(aviso)
+                if (duracion > 0) {
+                    // Sordera mientras suena el aviso y un poco despues, para
+                    // que la cola del sonido tampoco se cuele.
+                    sorderaHastaMs = System.currentTimeMillis() + duracion + 250
+                }
+                hablarSiConviene(mensaje)
             }
         }
     }
@@ -265,7 +315,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun sonarAviso(aviso: Aviso) {
+    /** Suena el aviso y devuelve cuanto dura, en milisegundos. */
+    private fun sonarAviso(aviso: Aviso): Long {
         val fs = 48000
         val sonido = when (aviso) {
             Aviso.BAJA -> Sonidos.avisoBaja()
@@ -274,11 +325,33 @@ class MainActivity : ComponentActivity() {
             Aviso.OCTAVA_ABAJO, Aviso.OCTAVA_ARRIBA -> Sonidos.avisoOctava()
             else -> null
         }
-        if (sonido != null) Reproductor.sonar(fs, sonido)
+        if (sonido == null) return 0L
+        Reproductor.sonar(fs, sonido)
+        return (sonido.size.toLong() * 1000L / fs)
     }
 
+    /**
+     * La voz solo habla cuando la lectura se asienta: no en cada cambio, no
+     * encima de una frase a medias y no dos veces seguidas. Con el afinador
+     * variando, hablar en cada lectura es un tartamudeo incomprensible.
+     */
+    private fun hablarSiConviene(texto: String) {
+        if (!estado.voz || !vozLista || hablando) return
+        val ahora = System.currentTimeMillis()
+        if (ahora - ultimaVozMs < 2000L) return
+        ultimaVozMs = ahora
+        try {
+            hablando = true
+            tts?.speak(texto, TextToSpeech.QUEUE_ADD, null, "afinador")
+        } catch (e: Exception) {
+            hablando = false
+        }
+    }
+
+    /** Habla por algo que hizo la persona (tocar una cuerda, cambiar de modo). */
     private fun hablar(texto: String) {
         if (!estado.voz || !vozLista) return
+        ultimaVozMs = System.currentTimeMillis()
         try {
             tts?.speak(texto, TextToSpeech.QUEUE_FLUSH, null, "afinador")
         } catch (e: Exception) {
@@ -315,11 +388,13 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val TEXTO_PERMISO = "Para oir la cuerda necesito el microfono. No se graba nada y no sale del telefono: la app no tiene permiso de internet. Si prefieres no darlo, puedes afinar de oido con los tonos."
 
-        const val TEXTO_AYUDA = "Elige el instrumento y la cuerda. Toca \"Escuchar\" y pulsa la cuerda cerca del microfono.\n\n" +
+        const val TEXTO_AYUDA = "Elige el instrumento y la afinación en Más opciones.\n\n" +
+            "Toca una cuerda y suena el tono en el acto; tócala otra vez y se para.\n\n" +
+            "Para afinar con el micrófono, toca \"Escuchar\" y pulsa la cuerda cerca del micrófono. " +
             "Baja: dos notas que suben. Alta: dos notas que bajan. Afinada: un acorde corto.\n\n" +
-            "Para afinar de oido, elige la cuerda y toca \"Oir el tono\". El tono suena hasta que lo pares: " +
-            "gira la clavija despacio y escucha los batidos, que se hacen mas lentos hasta desaparecer cuando esta afinada.\n\n" +
-            "Si no te oigo, acerca el telefono a la cuerda, toca mas fuerte y espera un segundo a que la nota se asiente."
+            "Para afinar de oído, toca la cuerda para oír el tono, gira la clavija despacio y escucha " +
+            "los batidos: se hacen más lentos hasta desaparecer cuando está afinada.\n\n" +
+            "Si no te oigo, acerca el teléfono a la cuerda, toca más fuerte y espera un segundo a que la nota se asiente."
 
         const val TEXTO_LIMITES = "Lo que la app no puede arreglar:\n\n" +
             "1. Una cuerda vieja, oxidada o con la entonacion gastada no se puede afinar en todos los trastes. La app afina la cuerda al aire.\n" +

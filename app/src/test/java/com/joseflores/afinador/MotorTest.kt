@@ -206,6 +206,54 @@ class MotorTest {
     }
 
     @Test
+    fun cadaTimbreTieneSuContenidoDeArmonicos() {
+        val f = 220.0
+        fun segundoArmonico(t: Timbre): Double {
+            val g = GeneradorTono(fs, f, t)
+            val bloque = FloatArray(8192)
+            // Se salta el ataque para medir el tono ya establecido.
+            val ataque = FloatArray(4096)
+            g.siguiente(ataque, 0, ataque.size)
+            g.siguiente(bloque, 0, bloque.size)
+            val mag = Fft.magnitudes(DoubleArray(bloque.size) { bloque[it].toDouble() }, 8192)
+            val bin = (2 * f * 8192 / fs).toInt()
+            var maximo = 0.0
+            for (m in mag) if (m > maximo) maximo = m
+            return if (maximo > 0) mag[bin] / maximo else 0.0
+        }
+        // El seno es solo la fundamental: el segundo armonico tiene que ser casi nada.
+        assertTrue("el seno no debe tener segundo armonico", segundoArmonico(Timbre.OSCILADOR_SENO) < 0.02)
+        // El diente de sierra tiene todos los armonicos: el segundo cae como 1/2.
+        assertTrue("el diente debe tener segundo armonico", segundoArmonico(Timbre.OSCILADOR_DIENTE) > 0.2)
+        // La triangular solo tiene impares: el segundo armonico tambien tiene que faltar.
+        assertTrue("la triangular no debe tener segundo armonico", segundoArmonico(Timbre.OSCILADOR_TRIANGULAR) < 0.02)
+        // El organo lleva tres armonicos suaves: el segundo esta, pero flojo.
+        val organo = segundoArmonico(Timbre.ORGANO)
+        assertTrue("el organo debe tener algo de segundo armonico", organo > 0.05 && organo < 0.6)
+    }
+
+    @Test
+    fun todosLosTimbresSuenanYSinSaltos() {
+        for (t in Timbre.values()) {
+            val g = GeneradorTono(fs, Musica.frecuencia(45), t)
+            val bloque = FloatArray(4096)
+            var pico = 0.0
+            var saltos = 0
+            var anterior = 0.0
+            repeat(3) {
+                g.siguiente(bloque, 0, bloque.size)
+                for (v in bloque) {
+                    if (abs(v) > pico) pico = abs(v).toDouble()
+                    if (abs(v - anterior) > 0.5) saltos++
+                    anterior = v.toDouble()
+                }
+            }
+            assertTrue("el timbre " + t.name + " quedo mudo", pico > 0.05)
+            assertTrue("el timbre " + t.name + " tiene saltos", saltos == 0)
+        }
+    }
+
+    @Test
     fun lasAfinacionesTienenLasCuerdasQueSeTocan() {
         assertEquals(6, Afinaciones.guitarra.cuerdas.size)
         assertEquals(4, Afinaciones.bajo4.cuerdas.size)

@@ -5,11 +5,33 @@ import kotlin.math.cos
 import kotlin.math.pow
 import kotlin.math.sin
 
-/** Los tres timbres del tono de referencia. */
+/**
+ * Los timbres del tono de referencia.
+ *
+ * El organo suave es el de fabrica: fundamental fuerte y tres armonicos suaves,
+ * que es lo que mejor se oye en el altavoz de un telefono y lo que deja contar
+ * los batidos sin confusion de octava.
+ *
+ * El oscilador son las tres ondas clasicas, cada una con su contenido de
+ * armonicos: el seno solo tiene la fundamental, el triangular tiene los
+ * armonicos impares que caen muy rapido, y el diente de sierra los tiene todos
+ * cayendo despacio. Es la misma nota con distinto brillo.
+ */
 enum class Timbre(val etiqueta: String) {
     ORGANO("Organo suave"),
-    SENO("Seno puro"),
-    CUERDA("Cuerda sostenida")
+    OSCILADOR_SENO("Oscilador, seno"),
+    OSCILADOR_TRIANGULAR("Oscilador, triangular"),
+    OSCILADOR_DIENTE("Oscilador, diente de sierra"),
+    CUERDA("Cuerda sostenida");
+
+    /** Las ondas que casi no tienen armonicos se pierden en el altavoz si la nota es grave. */
+    val necesitaArmonicos: Boolean
+        get() = this == OSCILADOR_SENO || this == OSCILADOR_TRIANGULAR
+
+    companion object {
+        /** Debajo de esta frecuencia el altavoz del telefono ya no da la fundamental. */
+        const val LIMITE_ALTAVOZ = 200.0
+    }
 }
 
 /**
@@ -106,7 +128,26 @@ class GeneradorTono(
     init {
         val crudos = ArrayList<Componente>()
         when (timbre) {
-            Timbre.SENO -> crudos.add(Componente(f0, 1.0))
+            Timbre.OSCILADOR_SENO -> crudos.add(Componente(f0, 1.0))
+            Timbre.OSCILADOR_TRIANGULAR -> {
+                // Impares, cayendo como 1/n^2 y alternando el signo: asi sale
+                // la triangular de verdad.
+                var n = 1
+                var signo = 1.0
+                while (n <= 40 && f0 * n < fs * 0.45) {
+                    crudos.add(Componente(f0 * n, signo / (n.toDouble() * n)))
+                    signo = -signo
+                    n += 2
+                }
+            }
+            Timbre.OSCILADOR_DIENTE -> {
+                // Todos los armonicos, cayendo como 1/n: el diente de sierra.
+                var n = 1
+                while (n <= 40 && f0 * n < fs * 0.45) {
+                    crudos.add(Componente(f0 * n, 1.0 / n))
+                    n++
+                }
+            }
             Timbre.ORGANO -> {
                 val ganancias = doubleArrayOf(1.0, 0.35, 0.18, 0.10)
                 for (i in ganancias.indices) {
@@ -130,7 +171,13 @@ class GeneradorTono(
         val ajustados = ArrayList<Componente>()
         for (c in crudos) {
             var g = c.ganancia
-            if (f0 < 90.0 && timbre != Timbre.SENO && c.frecuencia < f0 * 1.5) g *= 0.25
+            // Debajo de 90 Hz el altavoz no da la fundamental: se atenua y se
+            // dejan los armonicos para que el oido reconstruya la nota. En las
+            // ondas que solo tienen fundamental no hay nada que dejar, asi que
+            // se sube el nivel para que al menos se oiga algo.
+            if (f0 < 90.0 && c.frecuencia < f0 * 1.5) {
+                g = if (timbre.necesitaArmonicos) g * 1.6 else g * 0.25
+            }
             ajustados.add(Componente(c.frecuencia, g))
         }
         val suma = ajustados.sumOf { it.ganancia }

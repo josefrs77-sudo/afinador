@@ -16,7 +16,7 @@ import org.junit.runner.RunWith
  * Prueba de arranque en un telefono (emulador). No comprueba el sonido: eso
  * necesita oido y un microfono de verdad. Comprueba lo que si se puede
  * comprobar sin nadie delante: que la app abre sin caerse, que los controles
- * estan y que se puede tocar el diagnostico.
+ * estan y que se navega entre la pantalla principal y las opciones.
  */
 @RunWith(AndroidJUnit4::class)
 class ArranqueTest {
@@ -29,25 +29,35 @@ class ArranqueTest {
 
     @Test
     fun abreYEstanLosControles() {
-        regla.onNodeWithContentDescription("Escuchar el microfono").assertIsDisplayed()
+        regla.onNodeWithContentDescription("Escuchar el micrófono").assertIsDisplayed()
         regla.onNodeWithText("Afinador").assertExists()
-        regla.onNodeWithText("Guitarra  (elegida)").assertExists()
         regla.onNodeWithContentDescription("Cuerda 6, Mi 2, elegida").assertExists()
-        regla.onNodeWithContentDescription("Oir el tono de Mi 2").assertExists()
+        regla.onNodeWithContentDescription("Más opciones").assertExists()
+    }
+
+    @Test
+    fun tocarUnaCuerdaLaPoneASonar() {
+        regla.onNodeWithContentDescription("Cuerda 5, La 2").performClick()
+        regla.onNodeWithContentDescription("Cuerda 5, La 2, sonando").assertExists()
+        regla.onNodeWithContentDescription("Parar el tono").assertExists()
+        regla.onNodeWithContentDescription("Cuerda 5, La 2, sonando").performClick()
+        regla.onNodeWithContentDescription("Cuerda 5, La 2, elegida").assertExists()
+    }
+
+    @Test
+    fun lasOpcionesSeAbrenYSePuedeCambiarDeInstrumento() {
+        regla.onNodeWithContentDescription("Más opciones").performClick()
+        regla.onNodeWithText("Instrumento y afinación").assertExists()
+        regla.onNodeWithContentDescription("Afinación Bajo de 4").performClick()
+        regla.onNodeWithContentDescription("Volver al afinador").performClick()
+        regla.onNodeWithContentDescription("Cuerda 4, Mi 1, elegida").assertExists()
     }
 
     @Test
     fun elDiagnosticoSeAbre() {
-        regla.onNodeWithContentDescription("Diagnostico, con boton para copiar").performClick()
-        regla.onNodeWithText("Diagnostico").assertExists()
-        regla.onNodeWithContentDescription("Copiar el diagnostico").assertExists()
-    }
-
-    @Test
-    fun sePuedeCambiarDeInstrumentoYCuerda() {
-        regla.onNodeWithContentDescription("Afinacion Bajo de 4").performClick()
-        regla.onNodeWithContentDescription("Cuerda 4, Mi 1, elegida").assertExists()
-        regla.onNodeWithContentDescription("Cuerda 3, La 1").performClick()
-        regla.onNodeWithContentDescription("Cuerda 3, La 1, elegida").assertExists()
+        regla.onNodeWithContentDescription("Más opciones").performClick()
+        regla.onNodeWithContentDescription("Diagnóstico, con botón para copiar").performClick()
+        regla.onNodeWithText("Diagnóstico").assertExists()
+        regla.onNodeWithContentDescription("Copiar el diagnóstico").assertExists()
     }
 }
