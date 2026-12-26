@@ -283,7 +283,9 @@ class MainActivity : ComponentActivity() {
         if (aviso != ultimoAviso || contador % 40 == 0) {
             diagnostico.anotar(a, objetivo, aviso, ahora)
         }
-        if (aviso == ultimoAviso && contador % 4 != 0) return
+        // La pantalla se refresca ocho veces por segundo, no en cada salto: mas
+        // rapido no se lee y solo hace parpadear al lector de pantalla.
+        if (aviso == ultimoAviso && contador % 8 != 0) return
         ultimoAviso = aviso
         val mensaje = mensajeDe(aviso, a)
         val detalle = if (a.f0 > 0) {

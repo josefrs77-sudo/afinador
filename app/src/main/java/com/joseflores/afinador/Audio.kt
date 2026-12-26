@@ -119,7 +119,15 @@ object Reproductor {
 
     fun sonar(fs: Int, muestras: FloatArray) {
         try {
-            corto?.let { try { it.stop(); it.release() } catch (e: Exception) { } }
+            // Bajar el volumen antes de parar: cortar en seco un sonido que
+            // esta sonando hace un chasquido.
+            corto?.let {
+                try {
+                    it.setVolume(0f)
+                    it.stop()
+                    it.release()
+                } catch (e: Exception) { }
+            }
             val pcm = ShortArray(muestras.size) { (muestras[it].coerceIn(-1f, 1f) * 32767f).toInt().toShort() }
             // Los avisos van por el flujo de multimedia, el mismo del tono de
             // referencia. Con el flujo de sonidos del sistema el control de
@@ -151,7 +159,13 @@ object Reproductor {
     }
 
     fun callar() {
-        corto?.let { try { it.stop(); it.release() } catch (e: Exception) { } }
+        corto?.let {
+            try {
+                it.setVolume(0f)
+                it.stop()
+                it.release()
+            } catch (e: Exception) { }
+        }
         corto = null
     }
 }
