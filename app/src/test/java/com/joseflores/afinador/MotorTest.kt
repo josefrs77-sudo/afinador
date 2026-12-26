@@ -451,12 +451,107 @@ class MotorTest {
 
     @Test
     fun losAvisosTienenSonido() {
-        assertTrue(Sonidos.avisoBaja().isNotEmpty())
-        assertTrue(Sonidos.avisoAlta().isNotEmpty())
+        assertTrue(Sonidos.avisoSubir().isNotEmpty())
+        assertTrue(Sonidos.avisoBajar().isNotEmpty())
         assertTrue(Sonidos.avisoAfinada().isNotEmpty())
         assertTrue(Sonidos.avisoOctava().isNotEmpty())
         // Bajar y subir tienen que sonar distinto, o de nada sirve el aviso.
-        assertTrue(!Sonidos.avisoBaja().contentEquals(Sonidos.avisoAlta()))
+        assertTrue(!Sonidos.avisoSubir().contentEquals(Sonidos.avisoBajar()))
+    }
+
+    // --- los avisos como earcons
+
+    /** Cuenta notas por la envolvente, no por los cruces de cero. */
+    private fun contarNotas(m: FloatArray): Int {
+        val bloque = (0.010 * fs).toInt()
+        val env = ArrayList<Double>()
+        var i = 0
+        while (i + bloque <= m.size) {
+            var s = 0.0
+            for (k in i until i + bloque) s += m[k].toDouble() * m[k]
+            env.add(sqrt(s / bloque))
+            i += bloque
+        }
+        val maximo = env.maxOrNull() ?: 0.0
+        if (maximo <= 0.0) return 0
+        var notas = 0
+        var dentro = false
+        for (v in env) {
+            if (!dentro && v > maximo * 0.15) {
+                dentro = true
+                notas++
+            } else if (dentro && v < maximo * 0.08) {
+                dentro = false
+            }
+        }
+        return notas
+    }
+
+    /** Cual de las frecuencias candidatas suena mas fuerte en una ventana. */
+    private fun masFuerte(m: FloatArray, desde: Int, cuantas: Int, candidatas: DoubleArray): Double {
+        var mejor = 0.0
+        var mejorAmp = -1.0
+        for (f in candidatas) {
+            val a = amplitud(m, desde, cuantas, f)
+            if (a > mejorAmp) {
+                mejorAmp = a
+                mejor = f
+            }
+        }
+        return mejor
+    }
+
+    @Test
+    fun losTresAvisosSeDistinguenPorRitmoYContorno() {
+        val subir = Sonidos.avisoSubir()
+        val bajar = Sonidos.avisoBajar()
+        val afinada = Sonidos.avisoAfinada()
+        // Ritmo: 2, 2 y 3 notas. Es lo que mas distingue dos avisos.
+        assertEquals("subir son dos notas", 2, contarNotas(subir))
+        assertEquals("bajar son dos notas", 2, contarNotas(bajar))
+        assertEquals("afinada son tres notas", 3, contarNotas(afinada))
+
+        // Contorno: la direccion del sonido es la direccion de la clavija.
+        val ventana = (0.060 * fs).toInt()
+        val notas = doubleArrayOf(523.25, 659.26, 783.99)
+        assertEquals("subir empieza abajo", 659.26, masFuerte(subir, 0, ventana, notas), 1.0)
+        assertEquals("subir acaba arriba", 783.99, masFuerte(subir, subir.size - (0.140 * fs).toInt(), ventana, notas), 1.0)
+        assertEquals("bajar empieza arriba", 783.99, masFuerte(bajar, 0, ventana, notas), 1.0)
+        assertEquals("bajar acaba abajo", 659.26, masFuerte(bajar, bajar.size - (0.140 * fs).toInt(), ventana, notas), 1.0)
+        assertEquals("afinada empieza abajo", 523.25, masFuerte(afinada, 0, ventana, notas), 1.0)
+        assertEquals("afinada acaba arriba", 783.99, masFuerte(afinada, afinada.size - (0.200 * fs).toInt(), ventana, notas), 1.0)
+
+        // Duraciones y acentos, tal como los pide la guia.
+        for (secuencia in listOf(Avisos.SUBIR, Avisos.BAJAR, Avisos.AFINADA)) {
+            for (n in secuencia) {
+                assertTrue("una nota de " + n.ms + " ms no se alcanza a notar", n.ms >= 83)
+            }
+            assertEquals("la primera se acentua", 1.0, secuencia.first().peso, 0.0001)
+            assertTrue("la ultima se alarga", secuencia.last().ms > secuencia.first().ms)
+        }
+
+        // Volumen en la misma franja en los tres.
+        val referencia = rmsDe(subir, 0, subir.size)
+        assertTrue("bajar suena igual de fuerte", abs(rmsDe(bajar, 0, bajar.size) / referencia - 1.0) < 0.15)
+        assertTrue("afinada suena igual de fuerte", abs(rmsDe(afinada, 0, afinada.size) / referencia - 1.0) < 0.15)
+
+        // Timbre de instrumento: hay segundo armonico, no es un seno pelado.
+        val f = Avisos.SUBIR.first().frecuencia
+        val fundamental = amplitud(subir, 0, (0.070 * fs).toInt(), f)
+        val segundo = amplitud(subir, 0, (0.070 * fs).toInt(), 2.0 * f)
+        assertTrue("el aviso tiene armonicos", segundo > 0.2 * fundamental)
+
+        // Sin chasquido de corte: arranca y termina en cero y no hay saltos.
+        for (secuencia in listOf(subir, bajar, afinada)) {
+            val pico = secuencia.maxOf { abs(it) }
+            assertTrue("arranca en cero", abs(secuencia.first()) < 0.02 * pico)
+            assertTrue("termina en cero", abs(secuencia.last()) < 0.02 * pico)
+            var salto = 0.0
+            for (i in 1 until secuencia.size) {
+                salto = max(salto, abs(secuencia[i] - secuencia[i - 1]).toDouble())
+            }
+            assertTrue("sin escalon de corte", salto < 0.6 * pico)
+        }
     }
 
     @Test

@@ -870,8 +870,10 @@ class MainActivity : ComponentActivity() {
     private fun sonarAviso(aviso: Aviso): Long {
         val fs = 48000
         val sonido = when (aviso) {
-            Aviso.BAJA -> Sonidos.avisoBaja()
-            Aviso.ALTA -> Sonidos.avisoAlta()
+            // La direccion del sonido es la direccion que se le da a la
+            // clavija: si la cuerda esta baja, el aviso sube.
+            Aviso.BAJA -> Sonidos.avisoSubir()
+            Aviso.ALTA -> Sonidos.avisoBajar()
             Aviso.AFINADA -> Sonidos.avisoAfinada()
             Aviso.OCTAVA_ABAJO, Aviso.OCTAVA_ARRIBA -> Sonidos.avisoOctava()
             else -> null

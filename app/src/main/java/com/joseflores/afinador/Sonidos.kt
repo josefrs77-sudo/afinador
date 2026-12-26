@@ -38,24 +38,28 @@ enum class Timbre(val etiqueta: String) {
 /**
  * Sonidos de la app, generados muestra por muestra (no hay archivos de audio).
  *
- * Los avisos son tres, distintos entre si: dos bips que suben cuando la cuerda
- * esta baja, dos que bajan cuando esta alta, y un acorde suave cuando queda
- * afinada. Se distinguen de oido sin mirar la pantalla.
+ * Los avisos son tres, distintos entre si y hechos como earcons (ver [Avisos]):
+ * dos notas que suben cuando la cuerda esta baja, dos que bajan cuando esta
+ * alta, y tres que suben, la ultima larga, cuando queda afinada. Se distinguen
+ * de oido sin mirar la pantalla, y el ritmo es lo que mas los separa.
  */
 object Sonidos {
 
     const val FS = 48000
 
-    fun avisoBaja(): FloatArray = unir(bip(587.33, 70), silencio(40), bip(783.99, 70))
+    /** Hay que subir: dos notas que suben (ver [Avisos]). */
+    fun avisoSubir(): FloatArray = Avisos.muestras(Avisos.SUBIR)
 
-    fun avisoAlta(): FloatArray = unir(bip(783.99, 70), silencio(40), bip(587.33, 70))
+    /** Hay que bajar: dos notas que bajan. */
+    fun avisoBajar(): FloatArray = Avisos.muestras(Avisos.BAJAR)
 
-    fun avisoAfinada(): FloatArray = acorde(doubleArrayOf(880.0, 1108.73, 1318.51), 420, 0.30)
+    /** Afinada: tres notas que suben, la ultima larga. */
+    fun avisoAfinada(): FloatArray = Avisos.muestras(Avisos.AFINADA)
 
     fun avisoAfinadaDoble(): FloatArray = unir(bip(880.0, 80), silencio(50), bip(880.0, 80))
 
-    fun avisoOctava(): FloatArray =
-        unir(bip(523.25, 80), silencio(30), bip(440.0, 80), silencio(30), bip(349.23, 120))
+    /** Octava equivocada: su propio ritmo, para no confundirlo con los otros. */
+    fun avisoOctava(): FloatArray = Avisos.muestras(Avisos.OCTAVA)
 
     /**
      * Chasquido del modo automatico: muy corto y seco, siempre a la misma nota.

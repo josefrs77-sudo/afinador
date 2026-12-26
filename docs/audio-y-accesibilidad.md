@@ -257,3 +257,29 @@ procesar y usa la estándar del sistema: sirve para teléfonos donde esa fuente
 está mal implementada (nivel bajísimo, o no abre) y para comparar cuando una
 cuerda no se deja leer. No hay una tercera opción de forzarla, porque en un
 aparato que no la admite daría error a media afinada.
+
+## 14. Los tres avisos, hechos como earcons
+
+Los avisos no son bips de seno: son earcons, siguiendo las guías del Glasgow
+Multimodal Interaction Group
+(https://www.dcs.gla.ac.uk/~stephen/earcon_guidelines.shtml).
+
+- Timbre de instrumento con armónicos (fundamental y cuatro parciales que
+  caen). Un seno pelado se enmascara con el ruido de la habitación y suena a
+  máquina.
+- Ninguna nota por debajo de 82.5 ms, que es lo mínimo para alcanzarla a
+  notar. Las nuestras van de 90 a 240 ms.
+- El ritmo, o sea cuántas notas lleva cada aviso, es lo que más distingue dos
+  sonidos: por eso son de 2, 2 y 3 notas, y no dos tonos distintos.
+- La primera nota se acentúa y la última se alarga, para que el aviso se
+  sienta completo.
+- El volumen queda en la misma franja en los tres (se nivelan al mismo valor
+  eficaz): el volumen es lo que molesta y no sirve para distinguir.
+- Entre avisos seguidos, 0.1 s de silencio (`Avisos.SILENCIO_MS`).
+
+Las tres secuencias viven en constantes en `Avisos.kt` (`SUBIR`, `BAJAR`,
+`AFINADA`, y `OCTAVA` para el error de octava), así que cambiar notas,
+duraciones o acentos no toca ninguna lógica. El contorno va con la dirección
+de la clavija: sube cuando hay que subir, baja cuando hay que bajar, y las
+tres notas ascendentes solo salen al final. Esto es independiente de los
+chasquidos del modo automático, que se quedan como estaban.
