@@ -283,3 +283,19 @@ duraciones o acentos no toca ninguna lógica. El contorno va con la dirección
 de la clavija: sube cuando hay que subir, baja cuando hay que bajar, y las
 tres notas ascendentes solo salen al final. Esto es independiente de los
 chasquidos del modo automático, que se quedan como estaban.
+
+## 15. Callar cuando la lectura no es de fiar
+
+Con dos cuerdas sonando a la vez, o con ruido, la app no opina: no da número y
+no inventa cuerda. La prueba está en la proporción de energía que cae en
+armónicos enteros de la nota elegida (`Umbral.PUREZA_MINIMA`, 0.70). Una
+cuerda sola da casi 1; dos cuerdas, bastante menos, porque los parciales de la
+otra no son múltiplos de la primera. Cuando no llega, el detector devuelve
+"dos cuerdas o ruido" y el modo automático se queda callado, igual que cuando
+no hay nota.
+
+Esto es distinto de la ambigüedad legítima: en Re abierto, el armónico del Re
+grave es una nota limpia (pureza alta) pero el mapa de cuerdas no es único, y
+ahí la app sí pregunta "¿Es el armónico de Re 2?" en vez de callarse o de
+afirmar. Callar cuando hay duda de la señal, preguntar cuando la duda es del
+mapa.

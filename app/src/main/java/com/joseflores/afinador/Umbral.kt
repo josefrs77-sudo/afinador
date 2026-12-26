@@ -71,4 +71,16 @@ object Umbral {
      * los dos de aqui.
      */
     const val PISO_RMS = 0.0012
+
+    /**
+     * Que parte de la energia tiene que caer en armonicos de la nota elegida
+     * para creer que hay una sola cuerda sonando.
+     *
+     * Con dos cuerdas a la vez, o con ruido, los parciales que no son de la
+     * nota se comen una parte grande de la energia. Cuando pasa, la app se
+     * calla: no da numero y no inventa cuerda. Es distinto de la ambiguedad de
+     * una nota limpia (el armonico del Re grave en Re abierto), donde si hay
+     * que preguntar cual es.
+     */
+    const val PUREZA_MINIMA = 0.70
 }

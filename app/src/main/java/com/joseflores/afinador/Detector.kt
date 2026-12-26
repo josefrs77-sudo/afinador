@@ -301,6 +301,15 @@ class Detector(
             return Analisis(EstadoLectura.FUERA, f0, Musica.cents(f0, objetivo), maximo, aperiodicidad, f0Nsdf, f0Yin, f0Twm, rms, rmsEntrada, "los dos metodos no coinciden", ventana, fsAnalisis)
         }
 
+        // Con dos cuerdas a la vez, o con ruido, los parciales que no son de la
+        // nota se llevan buena parte de la energia. Ahi no se opina: ni numero
+        // ni cuerda. Con una sola nota limpia, aunque el mapa sea ambiguo (el
+        // armonico del Re grave en Re abierto), la pureza es alta y se sigue
+        // preguntando cual es.
+        if (purezaArmonica(f0, parciales) < Umbral.PUREZA_MINIMA) {
+            return Analisis(EstadoLectura.FUERA, f0, Musica.cents(f0, objetivo), maximo, aperiodicidad, f0Nsdf, f0Yin, f0Twm, rms, rmsEntrada, "dos cuerdas o ruido", ventana, fsAnalisis)
+        }
+
         val cents = Musica.cents(f0, objetivo)
 
         if (cents > 600.0) {
@@ -331,6 +340,24 @@ class Detector(
             else -> EstadoLectura.CERCA
         }
         return Analisis(estado, f0, cents, maximo, aperiodicidad, f0Nsdf, f0Yin, f0Twm, rms, rmsEntrada, motivo, ventana, fsAnalisis)
+    }
+
+    /**
+     * Que parte de la energia de los parciales cae en armonicos enteros de la
+     * nota elegida. Una cuerda sola da casi 1; dos cuerdas a la vez, bastante
+     * menos, porque la mitad de los parciales no son multiplos de la otra.
+     */
+    private fun purezaArmonica(f0: Double, parciales: List<Parcial>): Double {
+        if (f0 <= 0.0 || parciales.isEmpty()) return 0.0
+        var total = 0.0
+        var enArmonicos = 0.0
+        for (p in parciales) {
+            total += p.amplitud
+            val n = (p.frecuencia / f0).roundToInt()
+            if (n < 1) continue
+            if (abs(Musica.cents(p.frecuencia, f0 * n)) <= 35.0) enArmonicos += p.amplitud
+        }
+        return if (total > 0.0) enArmonicos / total else 0.0
     }
 
     private fun diezmar(x: DoubleArray, factor: Int): DoubleArray {

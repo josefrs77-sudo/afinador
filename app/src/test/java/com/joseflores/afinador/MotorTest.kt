@@ -906,4 +906,34 @@ class MotorTest {
         assertTrue("solo toque por exploracion", LectorPantalla.hayVozDelSistema(0, true))
         assertTrue("sin nada", !LectorPantalla.hayVozDelSistema(0, false))
     }
+
+    @Test
+    fun conDosCuerdasALaVezNoDaNumeroNiCuerda() {
+        // Dos cuerdas sonando juntas: la lectura no es de fiar y la app se
+        // calla. Ni numero ni cuerda inventada.
+        val a2 = Musica.frecuencia(45)
+        val e3 = Musica.frecuencia(52)
+        val dos = sumar(pulsada(a2, largo(a2)), pulsada(e3, largo(a2), 7))
+        val a = medir(dos, a2)
+        assertEquals("con dos cuerdas no se opina", EstadoLectura.FUERA, a.estado)
+        assertTrue("y se dice por que: " + a.motivo, a.motivo.contains("dos cuerdas"))
+        // Una sola cuerda, en cambio, se lee sin problema.
+        val una = medir(pulsada(a2, largo(a2)), a2)
+        assertEquals(EstadoLectura.CERCA, una.estado)
+        assertTrue(abs(Musica.cents(una.f0, a2)) <= 5.0)
+    }
+
+    @Test
+    fun unaNotaLimpiaAmbiguaSiguePreguntandoLaCuerda() {
+        // El caso del armonico del Re grave en Re abierto: la nota es limpia,
+        // lo que no es unico es el mapa. Ahi no se calla: se pregunta.
+        val reGrave = Afinaciones.guitarraReGrave
+        val armonico = Musica.frecuencia(38) * 2.0
+        val co = Musica.cuerdaMasCercana(armonico, reGrave, Escucha.ARMONICO)!!
+        assertTrue("hay que dudar y preguntar", !co.segura)
+        // Y esa nota, sonando sola, se lee: no es un caso de silencio.
+        val a = medir(seno(armonico, largo(armonico)), armonico)
+        assertTrue("la nota sola si se lee", a.estado != EstadoLectura.SILENCIO && a.f0 > 0.0)
+        assertEquals("y afinada", 0.0, Musica.cents(a.f0, armonico), 5.0)
+    }
 }
