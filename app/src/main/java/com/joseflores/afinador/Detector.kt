@@ -41,7 +41,17 @@ data class Analisis(
  * al final, desajuste bidireccional para decidir cual de las candidatas explica
  * mejor los armonicos. Si no hay acuerdo, no se inventa nada.
  */
-class Detector(private val fs: Int = 48000, private val modoBlanqueo: Int = 1) {
+class Detector(
+    private val fs: Int = 48000,
+    private val modoBlanqueo: Int = 1,
+    /**
+     * Modo automatico: no se sabe que cuerda suena, asi que no se puede acotar
+     * el periodo por la nota elegida. Se abre el rango hasta 600 Hz. El precio
+     * es que el error de octava es mas probable, y por eso el modo automatico
+     * dice siempre que nota cree oir y deja corregirla.
+     */
+    private val rangoAmplio: Boolean = false
+) {
 
     private val pisoRms = 0.0012
     private val claridadMinima = 0.78
@@ -128,7 +138,8 @@ class Detector(private val fs: Int = 48000, private val modoBlanqueo: Int = 1) {
         val diezmado = if (factor > 1) diezmar(buffer, factor) else buffer
         val blanco = limpiarEspectro(diezmado)
 
-        val tauMin = max(2, (fsAnalisis / (objetivo * 2.05)).toInt())
+        val techo = if (rangoAmplio) 600.0 else objetivo * 2.05
+        val tauMin = max(2, (fsAnalisis / techo).toInt())
         val tauMax = min(diezmado.size / 2 - 2, (fsAnalisis / (objetivo * 0.49)).toInt())
         val correlacion = blanco.size - tauMax - 2
         if (tauMax <= tauMin + 16 || correlacion < 256) {

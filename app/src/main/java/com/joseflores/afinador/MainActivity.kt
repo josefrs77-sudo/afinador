@@ -20,6 +20,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import java.util.Locale
+import kotlin.math.abs
 
 class MainActivity : ComponentActivity() {
 
@@ -47,6 +48,13 @@ class MainActivity : ComponentActivity() {
     private var ultimoAvisoSonadoMs = 0L
     private val avisosRecientes = ArrayDeque<Long>()
     @Volatile private var reiniciarEstabilidad = false
+
+    private var detectorAuto: Detector? = null
+    private var estabilidadAuto: Estabilidad? = null
+    private var objetivoAuto = 0.0
+    private var cuerdaDetectada = -1
+    private var cuerdaFijada = -1
+    @Volatile private var ultimoCentsAuto = 0.0
 
     private var ultimaVozMs = 0L
     private var hablando = false
@@ -154,7 +162,11 @@ class MainActivity : ComponentActivity() {
                         onCerrar = { estado = estado.copy(dialogo = Dialogo.NINGUNO) },
                         onCopiar = { copiar() },
                         onPedirPermiso = { pedirPermiso.launch(Manifest.permission.RECORD_AUDIO) },
-                        onIrA = { v -> estado = estado.copy(ventana = v) }
+                        onIrA = { v -> estado = estado.copy(ventana = v) },
+                        onIrAPestana = { p -> cambiarPestana(p) },
+                        onAlternarChasquidos = { alternarChasquidos() },
+                        onAlternarVozAuto = { alternarVozAuto() },
+                        onCorregirAuto = { i -> corregirAuto(i) }
                     )
                 }
             }
@@ -275,7 +287,53 @@ class MainActivity : ComponentActivity() {
     private val reloj = android.os.Handler(android.os.Looper.getMainLooper())
     private val pararTonoAutomatico = Runnable { pararTono() }
 
+    private fun cambiarPestana(p: Pestana) {
+        if (p == estado.pestana) return
+        detenerTodo()
+        pararChasquidos()
+        estado = estado.copy(
+            pestana = p,
+            aviso = Aviso.SILENCIO,
+            cents = 0.0,
+            detalle = "",
+            notaAuto = "",
+            cuerdaAuto = -1,
+            autoSegura = false,
+            escuchando = false,
+            escuchandoAuto = false,
+            mensaje = if (p == Pestana.AUTOMATICO) "Afinador automático. Toca Escuchar y pulsa una cuerda." else "Toca una cuerda cuando quieras."
+        )
+        hablar(if (p == Pestana.AUTOMATICO) "Afinador automático" else "Afinador de sonidos")
+    }
+
+    private fun alternarChasquidos() {
+        val nuevo = !estado.chasquidos
+        estado = estado.copy(chasquidos = nuevo)
+        if (!nuevo) pararChasquidos()
+        hablar(if (nuevo) "Chasquidos encendidos" else "Chasquidos apagados")
+    }
+
+    private fun alternarVozAuto() {
+        val nuevo = !estado.vozAuto
+        estado = estado.copy(vozAuto = nuevo)
+        hablar(if (nuevo) "Voz encendida" else "Voz apagada")
+    }
+
+    /** Si el musico dice que la cuerda no es la que la app creyo, se fija esa. */
+    private fun corregirAuto(indice: Int) {
+        cuerdaFijada = indice
+        cuerdaDetectada = -1
+        estabilidadAuto?.reiniciar()
+        val c = estado.afinacion.cuerdas.getOrNull(indice) ?: return
+        estado = estado.copy(cuerdaAuto = indice, notaAuto = c.nota, autoSegura = true)
+        hablar("Ahora " + c.nota)
+    }
+
     private fun alternarEscucha() {
+        if (estado.pestana == Pestana.AUTOMATICO) {
+            if (estado.escuchandoAuto) detenerEscucha() else empezarAuto()
+            return
+        }
         if (estado.escuchando) detenerEscucha() else empezarAEscuchar()
     }
 
@@ -329,9 +387,187 @@ class MainActivity : ComponentActivity() {
         captura = null
         detector = null
         estabilidad = null
-        if (estado.escuchando) {
-            estado = estado.copy(escuchando = false, mensaje = "Deje de escuchar.", aviso = Aviso.SILENCIO, detalle = "")
+        detectorAuto = null
+        estabilidadAuto = null
+        cuerdaDetectada = -1
+        pararChasquidos()
+        if (estado.escuchando || estado.escuchandoAuto) {
+            estado = estado.copy(
+                escuchando = false,
+                escuchandoAuto = false,
+                mensaje = "Deje de escuchar.",
+                aviso = Aviso.SILENCIO,
+                detalle = ""
+            )
         }
+    }
+
+    /**
+     * Afinador automatico: no se elige cuerda, la app la adivina. Por eso usa un
+     * detector de rango abierto y despues busca la cuerda mas cercana; si duda,
+     * lo dice y deja corregir con un toque.
+     */
+    private fun empezarAuto() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            pedirPermiso.launch(Manifest.permission.RECORD_AUDIO)
+            return
+        }
+        pararTono()
+        Reproductor.callar()
+        objetivoAuto = Musica.frecuencia(estado.afinacion.masGrave.midi)
+        cuerdaDetectada = -1
+        diagnostico.limpiar()
+        diagnostico.afinacion = estado.afinacion.nombre
+        diagnostico.cuerda = "automatico"
+
+        val cap = CapturaAudio { hop, fs -> procesarAuto(hop) }
+        if (!cap.iniciar()) {
+            estado = estado.copy(
+                error = "No pude abrir el microfono: " + cap.ultimoError,
+                mensaje = "No te oigo. Revisa el permiso del microfono."
+            )
+            hablar("No te oigo. Revisa el permiso del microfono.")
+            return
+        }
+        captura = cap
+        detectorAuto = Detector(cap.frecuencia, 1, rangoAmplio = true)
+        estabilidadAuto = null
+        ultimoAvisoEmitido = Aviso.SILENCIO
+        sorderaHastaMs = 0L
+        reiniciarEstabilidad = false
+        diagnostico.frecuenciaCaptura = cap.frecuencia
+        diagnostico.fuente = cap.fuente
+        estado = estado.copy(
+            escuchandoAuto = true,
+            error = "",
+            mensaje = "Escuchando. Pulsa una cuerda y te digo cuál es.",
+            detalle = "",
+            notaAuto = "",
+            cuerdaAuto = -1,
+            autoSegura = false
+        )
+        hablar("Escuchando")
+        if (estado.chasquidos) arrancarChasquidos()
+    }
+
+    /** Corre en el hilo del audio. */
+    private fun procesarAuto(hop: FloatArray) {
+        val d = detectorAuto ?: return
+        val a = d.analizar(hop, objetivoAuto)
+        val ahora = System.currentTimeMillis()
+        if (ahora < sorderaHastaMs) {
+            reiniciarEstabilidad = true
+            return
+        }
+        if (reiniciarEstabilidad) {
+            estabilidadAuto?.reiniciar()
+            reiniciarEstabilidad = false
+            ultimoAvisoEmitido = Aviso.SILENCIO
+        }
+
+        if (a.f0 <= 0.0 || a.estado == EstadoLectura.SILENCIO) {
+            ultimoCentsAuto = 0.0
+            if (ultimoAvisoEmitido != Aviso.SILENCIO) {
+                ultimoAvisoEmitido = Aviso.SILENCIO
+                runOnUiThread {
+                    estado = estado.copy(aviso = Aviso.SILENCIO, cents = 0.0, mensaje = "No te oigo.", detalle = "")
+                }
+            }
+            return
+        }
+        if (a.estado == EstadoLectura.FUERA) {
+            ultimoCentsAuto = 0.0
+            return
+        }
+
+        val co = Musica.cuerdaMasCercana(a.f0, estado.afinacion) ?: return
+        val indice = if (cuerdaFijada >= 0) cuerdaFijada else co.indice
+        val cuerda = estado.afinacion.cuerdas.getOrNull(indice) ?: return
+        val objetivoCuerda = Musica.frecuencia(cuerda.midi)
+
+        if (indice != cuerdaDetectada) {
+            cuerdaDetectada = indice
+            estabilidadAuto = Estabilidad(
+                Musica.bandaEntra(objetivoCuerda),
+                Musica.bandaSale(objetivoCuerda),
+                Musica.sostenidoMs(objetivoCuerda)
+            )
+            ultimoAvisoEmitido = Aviso.SILENCIO
+            runOnUiThread {
+                estado = estado.copy(
+                    cuerdaAuto = indice,
+                    notaAuto = cuerda.nota,
+                    autoSegura = co.segura || cuerdaFijada >= 0
+                )
+                hablarSiConviene("Ahora " + cuerda.nota, estado.vozAuto)
+            }
+        }
+
+        val cents = Musica.cents(a.f0, objetivoCuerda)
+        ultimoCentsAuto = cents
+        val banda = Musica.bandaEntra(objetivoCuerda)
+        val estadoLectura = when {
+            cents < -banda -> EstadoLectura.BAJA
+            cents > banda -> EstadoLectura.ALTA
+            else -> EstadoLectura.CERCA
+        }
+        val para = a.copy(estado = estadoLectura, cents = cents)
+        val est = estabilidadAuto ?: return
+        val aviso = est.actualizar(para, ahora)
+        diagnostico.anotar(para, objetivoCuerda, aviso, ahora)
+
+        val cambio = aviso != ultimoAvisoEmitido
+        if (cambio) ultimoAvisoEmitido = aviso
+        val detalle = String.format(Locale.US, "%+.0f cents, %.1f Hz", cents, a.f0)
+        runOnUiThread {
+            estado = estado.copy(aviso = aviso, cents = cents, detalle = detalle, mensaje = mensajeAuto(aviso, cuerda.nota))
+            if (cambio) {
+                hablarSiConviene(palabraAuto(aviso), estado.vozAuto)
+            }
+        }
+    }
+
+    private fun mensajeAuto(aviso: Aviso, nota: String): String = when (aviso) {
+        Aviso.BAJA -> nota + ": baja"
+        Aviso.ALTA -> nota + ": alta"
+        Aviso.AFINADA -> nota + ": afinada"
+        Aviso.NINGUNO -> nota + ": casi"
+        Aviso.SILENCIO -> "No te oigo."
+        Aviso.INESTABLE -> "Lectura inestable, pulsa otra vez."
+        Aviso.OCTAVA_ABAJO -> nota + ": una octava abajo"
+        Aviso.OCTAVA_ARRIBA -> nota + ": una octava arriba"
+    }
+
+    private fun palabraAuto(aviso: Aviso): String = when (aviso) {
+        Aviso.BAJA -> "Baja"
+        Aviso.ALTA -> "Alta"
+        Aviso.AFINADA -> "Afinada"
+        else -> ""
+    }
+
+    // --- chasquidos que se frenan al acercarse
+
+    private val tareaChasquido = object : Runnable {
+        override fun run() {
+            if (!estado.escuchandoAuto || !estado.chasquidos) return
+            val ritmo = Sonidos.ritmoChasquido(ultimoCentsAuto)
+            if (ritmo <= 0.0) {
+                reloj.postDelayed(this, 120L)
+                return
+            }
+            Reproductor.chasquido()
+            sorderaHastaMs = System.currentTimeMillis() + 8L + 20L
+            reloj.postDelayed(this, (1000.0 / ritmo).toLong().coerceAtLeast(70L))
+        }
+    }
+
+    private fun arrancarChasquidos() {
+        reloj.removeCallbacks(tareaChasquido)
+        reloj.post(tareaChasquido)
+    }
+
+    private fun pararChasquidos() {
+        reloj.removeCallbacks(tareaChasquido)
     }
 
     private fun detenerTodo() {
@@ -443,8 +679,8 @@ class MainActivity : ComponentActivity() {
      * encima de una frase a medias y no dos veces seguidas. Con el afinador
      * variando, hablar en cada lectura es un tartamudeo incomprensible.
      */
-    private fun hablarSiConviene(texto: String) {
-        if (!estado.voz || !vozLista || hablando) return
+    private fun hablarSiConviene(texto: String, activo: Boolean = estado.voz) {
+        if (texto.isEmpty() || !activo || !vozLista || hablando) return
         val ahora = System.currentTimeMillis()
         if (ahora - ultimaVozMs < 2000L) return
         ultimaVozMs = ahora

@@ -292,6 +292,41 @@ class MotorTest {
     }
 
     @Test
+    fun elModoAutomaticoReconoceLaCuerda() {
+        val g = Afinaciones.guitarra
+        // La 2 es la segunda cuerda de la guitarra.
+        val la = Musica.cuerdaMasCercana(Musica.frecuencia(45), g)!!
+        assertEquals(1, la.indice)
+        assertTrue(la.segura)
+        assertTrue(abs(la.cents) < 1.0)
+        // Mi 4 es la primera.
+        val mi4 = Musica.cuerdaMasCercana(Musica.frecuencia(64), g)!!
+        assertEquals(5, mi4.indice)
+        assertTrue(mi4.segura)
+        // Una nota entre cuerdas no es de fiar y hay que decirlo.
+        // 130 Hz cae entre La 2 y Re 3, lejos de las dos.
+        val rara = Musica.cuerdaMasCercana(130.0, g)!!
+        assertTrue("una nota entre cuerdas no puede darse por segura", !rara.segura)
+        // Sin nota no hay coincidencia.
+        assertTrue(Musica.cuerdaMasCercana(0.0, g) == null)
+    }
+
+    @Test
+    fun losChasquidosSeFrenanAlAcercarse() {
+        assertEquals("afinada no hace chasquidos", 0.0, Sonidos.ritmoChasquido(0.0), 0.001)
+        assertEquals("menos de un cent tampoco", 0.0, Sonidos.ritmoChasquido(0.9), 0.001)
+        // Proporcional al error.
+        assertTrue(Sonidos.ritmoChasquido(2.0) < Sonidos.ritmoChasquido(10.0))
+        assertTrue(Sonidos.ritmoChasquido(10.0) < Sonidos.ritmoChasquido(30.0))
+        assertEquals("0.6 por cent", 6.0, Sonidos.ritmoChasquido(10.0), 0.01)
+        assertEquals("tope de 12 por segundo", 12.0, Sonidos.ritmoChasquido(200.0), 0.01)
+        // Y el chasquido existe, es corto y no es mudo.
+        val c = Sonidos.chasquido()
+        assertEquals("8 milisegundos", (0.008 * 48000).toInt(), c.size)
+        assertTrue("el chasquido no puede ser mudo", c.maxOf { abs(it) } > 0.2f)
+    }
+
+    @Test
     fun lasAfinacionesTienenLasCuerdasQueSeTocan() {
         assertEquals(6, Afinaciones.guitarra.cuerdas.size)
         assertEquals(4, Afinaciones.bajo4.cuerdas.size)

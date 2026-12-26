@@ -2,6 +2,7 @@ package com.joseflores.afinador
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,6 +15,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
@@ -37,6 +39,9 @@ enum class Dialogo { NINGUNO, AYUDA, DIAGNOSTICO, PERMISO, LIMITES }
 /** Dos pantallas: lo de todos los dias y el resto por categorias. */
 enum class Ventana { PRINCIPAL, OPCIONES }
 
+/** Las dos pestañas de abajo: afinar con los tonos, o afinar automatico. */
+enum class Pestana { SONIDOS, AUTOMATICO }
+
 data class EstadoUi(
     val afinacion: Afinacion = Afinaciones.guitarra,
     val indiceCuerda: Int = 0,
@@ -50,6 +55,13 @@ data class EstadoUi(
     val timbre: Timbre = Timbre.ORGANO,
     val voz: Boolean = false,
     val ventana: Ventana = Ventana.PRINCIPAL,
+    val pestana: Pestana = Pestana.SONIDOS,
+    val chasquidos: Boolean = true,
+    val vozAuto: Boolean = false,
+    val escuchandoAuto: Boolean = false,
+    val notaAuto: String = "",
+    val cuerdaAuto: Int = -1,
+    val autoSegura: Boolean = false,
     val dialogo: Dialogo = Dialogo.NINGUNO,
     val textoDialogo: String = "",
     val version: String = "",
@@ -70,17 +82,34 @@ fun Pantalla(
     onCerrar: () -> Unit,
     onCopiar: () -> Unit,
     onPedirPermiso: () -> Unit,
-    onIrA: (Ventana) -> Unit
+    onIrA: (Ventana) -> Unit,
+    onIrAPestana: (Pestana) -> Unit,
+    onAlternarChasquidos: () -> Unit,
+    onAlternarVozAuto: () -> Unit,
+    onCorregirAuto: (Int) -> Unit
 ) {
     // Atras vuelve a la pantalla anterior, no cierra la app.
     BackHandler(enabled = estado.ventana == Ventana.OPCIONES) {
         onIrA(Ventana.PRINCIPAL)
     }
 
-    if (estado.ventana == Ventana.OPCIONES) {
-        PantallaOpciones(estado, onElegirAfinacion, onElegirTimbre, onAlternarVoz, onAlternarModo, onAbrir, onIrA)
-    } else {
-        PantallaPrincipal(estado, onElegirCuerda, onAlternarEscucha, onAlternarTono, onIrA)
+    Column(modifier = Modifier.fillMaxSize()) {
+        Box(modifier = Modifier.weight(1f)) {
+            when {
+                estado.ventana == Ventana.OPCIONES ->
+                    PantallaOpciones(estado, onElegirAfinacion, onElegirTimbre, onAlternarVoz, onAlternarModo, onAbrir, onIrA)
+                estado.pestana == Pestana.AUTOMATICO ->
+                    PantallaAutomatico(
+                        estado, onAlternarEscucha, onIrA, onAlternarChasquidos,
+                        onAlternarVozAuto, onCorregirAuto
+                    )
+                else ->
+                    PantallaSonidos(estado, onElegirCuerda, onAlternarEscucha, onAlternarTono, onIrA)
+            }
+        }
+        if (estado.ventana != Ventana.OPCIONES) {
+            FilaPestanas(estado, onIrAPestana)
+        }
     }
 
     if (estado.dialogo != Dialogo.NINGUNO) {
@@ -121,7 +150,7 @@ fun Pantalla(
 }
 
 @Composable
-private fun PantallaPrincipal(
+private fun PantallaSonidos(
     estado: EstadoUi,
     onElegirCuerda: (Int) -> Unit,
     onAlternarEscucha: () -> Unit,
@@ -366,6 +395,144 @@ private fun PantallaOpciones(
  * reproduce la onda, se dice ahí mismo: es mejor que enterarse oyendo un tono
  * flojo y no saber por qué.
  */
+@Composable
+private fun FilaPestanas(estado: EstadoUi, onIrAPestana: (Pestana) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        for (p in Pestana.values()) {
+            val elegida = estado.pestana == p
+            val nombre = if (p == Pestana.SONIDOS) "Sonidos" else "Automático"
+            Button(
+                onClick = { onIrAPestana(p) },
+                modifier = Modifier
+                    .weight(1f)
+                    .height(60.dp)
+                    .semantics {
+                        contentDescription = "Pestaña " + nombre + if (elegida) ", elegida" else ""
+                    }
+            ) {
+                Text(nombre + if (elegida) "  (elegida)" else "", fontSize = 18.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PantallaAutomatico(
+    estado: EstadoUi,
+    onAlternarEscucha: () -> Unit,
+    onIrA: (Ventana) -> Unit,
+    onAlternarChasquidos: () -> Unit,
+    onAlternarVozAuto: () -> Unit,
+    onCorregirAuto: (Int) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(
+            text = "Afinador automático",
+            fontSize = 26.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.semantics { heading() }
+        )
+        Text(
+            text = estado.mensaje,
+            fontSize = 24.sp,
+            modifier = Modifier.semantics {
+                liveRegion = LiveRegionMode.Polite
+                contentDescription = estado.mensaje
+            }
+        )
+        Estrobo(
+            cents = estado.cents,
+            hayLectura = estado.aviso == Aviso.BAJA || estado.aviso == Aviso.ALTA ||
+                estado.aviso == Aviso.AFINADA || estado.aviso == Aviso.NINGUNO,
+            afinada = estado.aviso == Aviso.AFINADA
+        )
+        if (estado.detalle.isNotEmpty()) {
+            Text(text = estado.detalle, fontSize = 18.sp)
+        }
+
+        Button(
+            onClick = onAlternarEscucha,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(64.dp)
+                .semantics {
+                    contentDescription = if (estado.escuchandoAuto) "Parar de escuchar" else "Escuchar y detectar la cuerda"
+                }
+        ) {
+            Text(if (estado.escuchandoAuto) "Parar" else "Escuchar", fontSize = 22.sp)
+        }
+
+        if (estado.notaAuto.isNotEmpty()) {
+            Text(
+                text = if (estado.autoSegura) "Creo que es " + estado.notaAuto else "No reconozco la cuerda. Es " + estado.notaAuto + "?",
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.semantics {
+                    liveRegion = LiveRegionMode.Polite
+                    contentDescription = if (estado.autoSegura) "Creo que es " + estado.notaAuto else "No reconozco la cuerda"
+                }
+            )
+            Text("Si me equivoqué, toca la cuerda que es:", fontSize = 17.sp)
+            for ((indice, c) in estado.afinacion.cuerdas.withIndex()) {
+                val marcada = indice == estado.cuerdaAuto
+                OutlinedButton(
+                    onClick = { onCorregirAuto(indice) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        .semantics {
+                            contentDescription = "Es la cuerda " + c.numero + ", " + c.nota + if (marcada) ", elegida" else ""
+                        }
+                ) {
+                    Text("Es " + c.nota + if (marcada) "  (elegida)" else "", fontSize = 18.sp)
+                }
+            }
+        }
+
+        Card {
+            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(
+                        checked = estado.chasquidos,
+                        onCheckedChange = { onAlternarChasquidos() },
+                        modifier = Modifier.semantics { contentDescription = "Chasquidos que se frenan al afinar" }
+                    )
+                    Text("  Chasquidos que se frenan al afinar", fontSize = 18.sp)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(
+                        checked = estado.vozAuto,
+                        onCheckedChange = { onAlternarVozAuto() },
+                        modifier = Modifier.semantics { contentDescription = "Voz que dice baja, alta o afinada" }
+                    )
+                    Text("  Voz que dice baja, alta o afinada", fontSize = 18.sp)
+                }
+            }
+        }
+
+        OutlinedButton(
+            onClick = { onIrA(Ventana.OPCIONES) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp)
+                .semantics { contentDescription = "Más opciones" }
+        ) { Text("Más opciones", fontSize = 20.sp) }
+
+        Spacer(Modifier.height(16.dp))
+    }
+}
+
 fun etiquetaTimbre(t: Timbre, f0: Double): String {
     val base = when (t) {
         Timbre.ORGANO -> "Órgano suave (de fábrica)"

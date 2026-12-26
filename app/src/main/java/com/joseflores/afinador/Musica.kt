@@ -1,5 +1,6 @@
 package com.joseflores.afinador
 
+import kotlin.math.abs
 import kotlin.math.ln
 import kotlin.math.pow
 
@@ -157,6 +158,29 @@ object Musica {
 
     /** Salto entre lecturas: se refresca seguido sin recalcular todo cada bloque. */
     fun salto(ventana: Int): Int = maxOf(512, ventana / 8)
+
+    /**
+     * Cual de las cuerdas de la afinacion es la que suena, para el modo
+     * automatico. Devuelve el indice, los cents contra esa cuerda, y si la
+     * coincidencia es de fiar. Si ninguna queda cerca, no se inventa: se
+     * devuelve la mas cercana pero marcada como dudosa, para que la app lo diga
+     * y el musico pueda corregir.
+     */
+    data class Coincidencia(val indice: Int, val cents: Double, val segura: Boolean)
+
+    fun cuerdaMasCercana(f0: Double, afinacion: Afinacion): Coincidencia? {
+        if (f0 <= 0.0) return null
+        var mejor = 0
+        var mejorCents = Double.MAX_VALUE
+        for ((i, c) in afinacion.cuerdas.withIndex()) {
+            val d = cents(f0, frecuencia(c.midi))
+            if (abs(d) < abs(mejorCents)) {
+                mejor = i
+                mejorCents = d
+            }
+        }
+        return Coincidencia(mejor, mejorCents, abs(mejorCents) <= 100.0)
+    }
 
     fun bandaEntra(objetivo: Double): Double = if (objetivo < 80.0) 6.0 else 5.0
 

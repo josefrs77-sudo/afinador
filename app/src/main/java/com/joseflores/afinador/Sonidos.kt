@@ -56,6 +56,39 @@ object Sonidos {
     fun avisoOctava(): FloatArray =
         unir(bip(523.25, 80), silencio(30), bip(440.0, 80), silencio(30), bip(349.23, 120))
 
+    /**
+     * Chasquido del modo automatico: muy corto y seco, siempre a la misma nota.
+     * Un batido de cuerda sube y baja de volumen; un chasquido es un golpecito,
+     * y asi no se confunden. La frecuencia es alta para que se oiga en cualquier
+     * altavoz y no se mezcle con la cuerda.
+     */
+    /**
+     * Ritmo de los chasquidos del modo automatico, en chasquidos por segundo.
+     * Proporcional al error: 0.6 por cent, con tope de 12 por segundo y minimo
+     * de medio. Por debajo de un cent no hay chasquido: ese silencio es el
+     * equivalente sonoro del estrobo congelado.
+     *
+     * No se confunde con los batidos de la cuerda: los batidos van a
+     * 0.000578 x frecuencia x cents, que en cuerdas de 41 a 330 Hz es como mucho
+     * 0.19 x cents, o sea al menos tres veces mas lento que este pulso.
+     */
+    fun ritmoChasquido(cents: Double): Double {
+        val error = kotlin.math.abs(cents)
+        if (error < 1.0) return 0.0
+        return (0.6 * error).coerceIn(0.5, 12.0)
+    }
+
+    fun chasquido(fs: Int = FS): FloatArray {
+        val n = (0.008 * fs).toInt()
+        val salida = FloatArray(n)
+        for (i in 0 until n) {
+            val t = i.toDouble() / fs
+            val env = sin(PI * i.toDouble() / n)
+            salida[i] = (0.32 * env * sin(2.0 * PI * 1200.0 * t)).toFloat()
+        }
+        return salida
+    }
+
     fun bip(frecuencia: Double, ms: Int, amplitud: Double = 0.35, fs: Int = FS): FloatArray {
         val n = (ms * fs / 1000)
         val salida = FloatArray(n)

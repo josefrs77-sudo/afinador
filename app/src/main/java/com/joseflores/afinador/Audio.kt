@@ -158,6 +158,11 @@ object Reproductor {
         }
     }
 
+    /** Chasquido del modo automatico, por el mismo flujo que los avisos. */
+    fun chasquido() {
+        sonar(48000, Sonidos.chasquido())
+    }
+
     fun callar() {
         corto?.let {
             try {
