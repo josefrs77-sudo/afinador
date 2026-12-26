@@ -188,5 +188,6 @@ object Musica {
     /** Banda de salida de "afinada": mas ancha que la de entrada, por la histeresis. */
     fun bandaSale(objetivo: Double): Double = Umbral.SALIR
 
-    fun sostenidoMs(objetivo: Double): Long = if (objetivo < 80.0) 700L else 500L
+    /** Tiempo que la lectura tiene que mantenerse dentro de la ventana. Sale de [Umbral]. */
+    fun sostenidoMs(objetivo: Double): Long = Umbral.ESTABLE_MS
 }

@@ -365,6 +365,64 @@ class MotorTest {
         assertTrue("la salida tiene que ser mas ancha que la entrada", Umbral.SALIR > Umbral.AFINADA)
     }
 
+    private fun lectura(cents: Double, objetivo: Double): Analisis {
+        val estado = when {
+            cents < -Musica.bandaEntra(objetivo) -> EstadoLectura.BAJA
+            cents > Musica.bandaEntra(objetivo) -> EstadoLectura.ALTA
+            else -> EstadoLectura.CERCA
+        }
+        return Analisis(estado, objetivo, cents, 1.0, 0.0, objetivo, objetivo, objetivo, 0.2, 0.2, "ok", 8192, 48000)
+    }
+
+    @Test
+    fun noDeclaraAfinadaAntesDeLosTrescientosMilisegundos() {
+        val a2 = Musica.frecuencia(45)
+        val e = Estabilidad(Musica.bandaEntra(a2), Musica.bandaSale(a2), Musica.sostenidoMs(a2))
+        val dentro = lectura(1.0, a2)
+        assertEquals("recien entrado, todavia no", Aviso.NINGUNO, e.actualizar(dentro, 1000))
+        assertEquals("a los 200 ms, todavia no", Aviso.NINGUNO, e.actualizar(dentro, 1200))
+        assertEquals("a los 299 ms, todavia no", Aviso.NINGUNO, e.actualizar(dentro, 1299))
+        assertEquals("a los 300 ms, si", Aviso.AFINADA, e.actualizar(dentro, 1300))
+    }
+
+    @Test
+    fun salirDeLaVentanaReiniciaElContador() {
+        val a2 = Musica.frecuencia(45)
+        val e = Estabilidad(Musica.bandaEntra(a2), Musica.bandaSale(a2), Musica.sostenidoMs(a2))
+        val dentro = lectura(1.0, a2)
+        val fuera = lectura(12.0, a2)
+        var t = 1000L
+        repeat(4) { e.actualizar(dentro, t); t += 50 }
+        repeat(5) { e.actualizar(fuera, t); t += 50 }
+        var primeraDentro = -1L
+        while (primeraDentro < 0 && t < 2000L) {
+            if (e.actualizar(dentro, t) == Aviso.NINGUNO) primeraDentro = t
+            t += 50
+        }
+        assertTrue("tiene que volver a la ventana", primeraDentro > 0)
+        val confirmado = primeraDentro + Musica.sostenidoMs(a2)
+        assertEquals(
+            "justo antes de los 300 ms todavia no",
+            Aviso.NINGUNO,
+            e.actualizar(dentro, confirmado - 1)
+        )
+        assertEquals("a los 300 ms si", Aviso.AFINADA, e.actualizar(dentro, confirmado))
+    }
+
+    @Test
+    fun perderLaSenalReiniciaElContador() {
+        val a2 = Musica.frecuencia(45)
+        val e = Estabilidad(Musica.bandaEntra(a2), Musica.bandaSale(a2), Musica.sostenidoMs(a2))
+        val dentro = lectura(1.0, a2)
+        val silencio = Analisis(EstadoLectura.SILENCIO, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, "silencio", 8192, 48000)
+        e.actualizar(dentro, 1000)
+        e.actualizar(dentro, 1100)
+        assertEquals(Aviso.SILENCIO, e.actualizar(silencio, 1150))
+        assertEquals(Aviso.NINGUNO, e.actualizar(dentro, 1200))
+        assertEquals("250 ms despues de volver la nota, todavia no", Aviso.NINGUNO, e.actualizar(dentro, 1450))
+        assertEquals("300 ms despues, si", Aviso.AFINADA, e.actualizar(dentro, 1500))
+    }
+
     @Test
     fun lasAfinacionesTienenLasCuerdasQueSeTocan() {
         assertEquals(6, Afinaciones.guitarra.cuerdas.size)

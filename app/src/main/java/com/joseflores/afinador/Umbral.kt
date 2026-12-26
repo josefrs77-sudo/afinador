@@ -20,4 +20,17 @@ object Umbral {
 
     /** Una vez afinada, no se quita hasta pasarse de esto. */
     const val SALIR = 3.0
+
+    /**
+     * Cuanto tiene que mantenerse la lectura dentro de la ventana antes de
+     * declarar afinada. No se declara en un instante: si la lectura sale de la
+     * ventana o se pierde la nota, el contador arranca de cero.
+     *
+     * Es lo que hacen los afinadores que funcionan: HeyTuner usa +-2 cents
+     * sostenidos 300 ms, el Boss TU-3 espera a que la afinacion este "correcta
+     * y estable" antes de encender la confirmacion, y TuneLit no quita la
+     * palomita hasta pasarse 2 cents. Sin esto, un temblor de la cuerda hace
+     * decir "Afinada" y despues arrepentirse.
+     */
+    const val ESTABLE_MS = 300L
 }
