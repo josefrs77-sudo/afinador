@@ -9,10 +9,11 @@ enum class Aviso { NINGUNO, BAJA, ALTA, AFINADA, OCTAVA_ABAJO, OCTAVA_ARRIBA, SI
  * Convierte lecturas sueltas en un aviso estable.
  *
  * Tres reglas: la mediana de las ultimas cinco lecturas (un bloque malo no
- * mueve nada), histeresis de dos umbrales (entra a la banda con 5 o 6 cents y
- * no sale hasta 8 o 10) y confirmacion sostenida (no dice "afinada" hasta que
- * la lectura se queda dentro medio segundo en guitarra o 0.7 en bajo). Con una
- * sola banda, la pantalla parpadea aunque el musico no haga nada malo.
+ * mueve nada), histeresis de dos umbrales (entra a la banda con +-2 cents y no
+ * sale hasta +-3) y confirmacion sostenida (no dice "afinada" hasta que la
+ * lectura se queda dentro de la banda 300 ms seguidos). Los tres numeros
+ * viven en Umbral.kt. Con una sola banda, la pantalla parpadea aunque el
+ * musico no haga nada malo.
  */
 class Estabilidad(
     private val bandaEntra: Double,
