@@ -14,6 +14,7 @@ import java.util.Locale
 class Diagnostico {
 
     private val lineas = ArrayDeque<String>()
+    private val notas = ArrayDeque<String>()
     private val formato = SimpleDateFormat("HH:mm:ss", Locale.US)
 
     var version = ""
@@ -61,7 +62,16 @@ class Diagnostico {
         while (lineas.size > 40) lineas.removeFirst()
     }
 
-    fun limpiar() = lineas.clear()
+    fun limpiar() {
+        lineas.clear()
+        notas.clear()
+    }
+
+    /** Anotaciones de cosas raras (cascadas de avisos, fallos de audio). */
+    fun nota(texto: String) {
+        notas.addLast(formato.format(Date()) + "  " + texto)
+        while (notas.size > 10) notas.removeFirst()
+    }
 
     fun texto(extra: String = ""): String = buildString {
         appendLine("Afinador " + version)
@@ -71,6 +81,10 @@ class Diagnostico {
         appendLine("Aplanado del espectro: " + modoBlanqueo + ", timbre del tono: " + timbre)
         if (error.isNotEmpty()) appendLine("Ultimo error: " + error)
         if (extra.isNotEmpty()) appendLine(extra)
+        if (notas.isNotEmpty()) {
+            appendLine("Anotaciones:")
+            for (n in notas) appendLine(n)
+        }
         appendLine("Ultimas lecturas (la mas nueva al final):")
         for (l in lineas) appendLine(l)
     }

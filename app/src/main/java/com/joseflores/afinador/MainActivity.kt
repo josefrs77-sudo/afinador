@@ -41,11 +41,14 @@ class MainActivity : ComponentActivity() {
      * bucle es el ruido de laboratorio.
      */
     @Volatile private var sorderaHastaMs = 0L
+    private var ultimoAvisoSonadoMs = 0L
+    private val avisosRecientes = ArrayDeque<Long>()
     @Volatile private var reiniciarEstabilidad = false
 
     private var ultimaVozMs = 0L
     private var hablando = false
     private var ultimoAvisoEmitido = Aviso.SILENCIO
+    private var cascadaAnotada = false
     private val diagnostico = Diagnostico()
 
     private val pedirPermiso = registerForActivityResult(ActivityResultContracts.RequestPermission()) { concedido ->
@@ -228,6 +231,11 @@ class MainActivity : ComponentActivity() {
         detector?.depurar = false
         estabilidad = Estabilidad(Musica.bandaEntra(objetivo), Musica.bandaSale(objetivo), Musica.sostenidoMs(objetivo))
         ultimoAviso = Aviso.SILENCIO
+        ultimoAvisoEmitido = Aviso.SILENCIO
+        ultimoAvisoSonadoMs = 0L
+        avisosRecientes.clear()
+        cascadaAnotada = false
+        sorderaHastaMs = 0L
         diagnostico.frecuenciaCaptura = cap.frecuencia
         diagnostico.fuente = cap.fuente
         estado = estado.copy(escuchando = true, error = "", mensaje = "Escuchando la cuerda " + c.numero + ", " + c.nota + ".", detalle = "")
@@ -289,11 +297,27 @@ class MainActivity : ComponentActivity() {
         runOnUiThread {
             estado = estado.copy(aviso = aviso, mensaje = mensaje, detalle = detalle, cents = if (a.f0 > 0) Musica.cents(a.f0, objetivo) else 0.0)
             if (cambio) {
-                val duracion = sonarAviso(aviso)
-                if (duracion > 0) {
-                    // Sordera mientras suena el aviso y un poco despues, para
-                    // que la cola del sonido tampoco se cuele.
-                    sorderaHastaMs = System.currentTimeMillis() + duracion + 250
+                val ahoraSonido = System.currentTimeMillis()
+                // Un minimo entre avisos y un tope de avisos seguidos: si algo
+                // hiciera que la lectura oscile, esto corta la cascada en vez
+                // de dejar que se encadene sola.
+                val demasiadoSeguido = ahoraSonido - ultimoAvisoSonadoMs < 400L
+                avisosRecientes.addLast(ahoraSonido)
+                while (avisosRecientes.isNotEmpty() && ahoraSonido - avisosRecientes.first() > 5000L) {
+                    avisosRecientes.removeFirst()
+                }
+                val cascada = avisosRecientes.size > 6
+                if (cascada && !cascadaAnotada) {
+                    cascadaAnotada = true
+                    diagnostico.nota("Se corto una cascada de avisos: mas de 6 en 5 segundos.")
+                    sorderaHastaMs = ahoraSonido + 3000L
+                    avisosRecientes.clear()
+                } else if (!demasiadoSeguido && !cascada) {
+                    val duracion = sonarAviso(aviso)
+                    if (duracion > 0) {
+                        ultimoAvisoSonadoMs = ahoraSonido
+                        sorderaHastaMs = ahoraSonido + duracion + 250
+                    }
                 }
                 hablarSiConviene(mensaje)
             }

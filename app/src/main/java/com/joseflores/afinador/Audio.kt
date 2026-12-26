@@ -121,10 +121,14 @@ object Reproductor {
         try {
             corto?.let { try { it.stop(); it.release() } catch (e: Exception) { } }
             val pcm = ShortArray(muestras.size) { (muestras[it].coerceIn(-1f, 1f) * 32767f).toInt().toShort() }
+            // Los avisos van por el flujo de multimedia, el mismo del tono de
+            // referencia. Con el flujo de sonidos del sistema el control de
+            // volumen de multimedia no los toca, y no hay forma de bajarle el
+            // volumen a la app sin bajarle el de las notificaciones.
             val pista = AudioTrack.Builder()
                 .setAudioAttributes(
                     AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                         .build()
                 )
