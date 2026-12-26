@@ -1,15 +1,15 @@
 package com.joseflores.afinador
 
-import android.media.AcousticEchoCanceler
+import android.media.audiofx.AcousticEchoCanceler
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
-import android.media.AudioEffect
-import android.media.AutomaticGainControl
+import android.media.audiofx.AudioEffect
+import android.media.audiofx.AutomaticGainControl
 import android.media.AudioTrack
 import android.media.MediaRecorder
-import android.media.NoiseSuppressor
+import android.media.audiofx.NoiseSuppressor
 
 /**
  * Entrada de microfono. Se pide la fuente sin procesar: la reduccion de ruido y

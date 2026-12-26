@@ -11,7 +11,7 @@ import android.content.pm.PackageManager
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.view.accessibility.AccessibilityManager
-import android.view.accessibility.AccessibilityServiceInfo
+import android.accessibilityservice.AccessibilityServiceInfo
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -449,11 +449,11 @@ class MainActivity : ComponentActivity() {
         estado = estado.copy(fuenteAudio = nueva, mensaje = "Fuente de audio: " + nueva.nombre)
         // Si estaba escuchando, se vuelve a abrir la entrada con la otra fuente.
         if (estado.escuchandoAuto) {
-            detenerEscuchaAuto()
-            iniciarAuto()
+            detenerEscucha()
+            empezarAuto()
         } else if (estado.escuchando) {
             detenerEscucha()
-            iniciarEscucha()
+            empezarAEscuchar()
         }
         hablar("Fuente de audio: " + nueva.nombre)
     }
@@ -531,7 +531,7 @@ class MainActivity : ComponentActivity() {
         pararTono()
         Reproductor.callar()
         val c = estado.afinacion.cuerdas.getOrNull(estado.indiceCuerda) ?: return
-        objetivo = Musica.frecuencia(c.midi)
+        objetivo = Musica.objetivo(c.midi, estado.escucha)
         diagnostico.limpiar()
         diagnostico.afinacion = estado.afinacion.nombre
         diagnostico.cuerda = c.numero.toString() + " " + c.nota
