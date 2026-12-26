@@ -194,3 +194,33 @@ saberlo y no lo adivina: en las afinaciones abiertas, el armónico de la cuerda
 grave cae justo donde la cuerda de arriba al aire (en Re grave, el armónico del
 Re 2 es el Re 3 de la cuarta cuerda). Ahí marca la coincidencia como dudosa, lo
 dice, y deja corregir la cuerda.
+
+## 10. La fuente de audio y los efectos del teléfono
+
+Android elige el procesamiento de la entrada según la fuente. Con `MIC` el
+sistema puede aplicar control automático de ganancia, cancelación de eco y
+supresión de ruido. La ganancia automática es la que más daño hace a un
+afinador: sube y baja sola, y una cuerda delgada y callada (el mi agudo) se le
+escapa. La documentación de Android pide que `VOICE_RECOGNITION` venga con el
+procesamiento apagado y con respuesta plana de 100 Hz a 4 kHz
+(https://source.android.google.cn/docs/core/audio/implement-pre-processing).
+
+En la app se piden en este orden: `UNPROCESSED` a 48 kHz, `UNPROCESSED` a
+44.1 kHz, `VOICE_RECOGNITION`, y `MIC` como último recurso. Después de abrir la
+entrada se apagan a mano la ganancia automática, la cancelación de eco y la
+supresión de ruido sobre la sesión de audio, porque no todos los teléfonos
+cumplen lo que promete la fuente. El diagnóstico dice qué fuente se usó y qué
+efectos se apagaron.
+
+## 11. Señal baja: decirlo en vez de quedarse mudo
+
+Cuando el nivel capturado no alcanza para medir, la app no se queda callada:
+dice "Señal baja", que es distinto de "No te oigo". Para quien no ve la
+pantalla, esa diferencia es la que separa pensar que la app no sirve de saber
+qué hacer. El aviso sale solo cuando cambia de estado, con un mínimo de tres
+segundos entre avisos, para que no se vuelva un bucle.
+
+El piso de señal que separa las dos cosas sale de `Umbral.PISO_RMS`, y la
+sensibilidad Alta lo baja para una guitarra callada o una eléctrica sin
+amplificar. En un cuarto ruidoso conviene la Normal: con la Alta se cuela más
+ruido como si fuera cuerda.

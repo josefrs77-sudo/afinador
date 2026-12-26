@@ -674,4 +674,27 @@ class MotorTest {
             Umbral.precision = Precision.NORMAL
         }
     }
+
+    @Test
+    fun laSensibilidadAltaOyeUnaCuerdaMasFloja() {
+        val a2 = Musica.frecuencia(45)
+        // Una cuerda floja, por debajo del piso normal y por encima del alto.
+        val flojo = seno(a2, largo(a2), 0.0012)
+        try {
+            assertEquals("los nombres", "Normal", Sensibilidad.NORMAL.nombre)
+            assertEquals("Alta", Sensibilidad.ALTA.nombre)
+            assertEquals(Sensibilidad.ALTA, Sensibilidad.NORMAL.siguiente())
+            assertEquals(Sensibilidad.NORMAL, Sensibilidad.ALTA.siguiente())
+            assertTrue("alta pide menos senal", Sensibilidad.ALTA.factor < Sensibilidad.NORMAL.factor)
+
+            Umbral.sensibilidad = Sensibilidad.NORMAL
+            assertEquals("normal no lo oye", EstadoLectura.SILENCIO, medir(flojo, a2).estado)
+            Umbral.sensibilidad = Sensibilidad.ALTA
+            val alta = medir(flojo, a2)
+            assertTrue("alta si lo oye", alta.estado != EstadoLectura.SILENCIO && alta.f0 > 0.0)
+            assertTrue("y afinado", abs(Musica.cents(alta.f0, a2)) <= 5.0)
+        } finally {
+            Umbral.sensibilidad = Sensibilidad.NORMAL
+        }
+    }
 }

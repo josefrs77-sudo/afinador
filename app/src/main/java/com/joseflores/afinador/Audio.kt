@@ -1,11 +1,15 @@
 package com.joseflores.afinador
 
+import android.media.AcousticEchoCanceler
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
+import android.media.AudioEffect
+import android.media.AutomaticGainControl
 import android.media.AudioTrack
 import android.media.MediaRecorder
+import android.media.NoiseSuppressor
 
 /**
  * Entrada de microfono. Se pide la fuente sin procesar: la reduccion de ruido y
@@ -25,6 +29,10 @@ class CapturaAudio(private val alLeer: (FloatArray, Int) -> Unit) {
         private set
     var ultimoError = ""
         private set
+    /** Que efectos se apagaron en la entrada, para el diagnostico. */
+    var efectos = ""
+        private set
+    private val efectosVivos = mutableListOf<AudioEffect>()
 
     fun iniciar(): Boolean {
         if (activo) return true
@@ -65,6 +73,7 @@ class CapturaAudio(private val alLeer: (FloatArray, Int) -> Unit) {
             ultimoError = "este telefono no dio acceso al microfono"
             return false
         }
+        apagarEfectos(r)
         r.startRecording()
         if (r.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
             ultimoError = "el microfono no arranco"
@@ -100,6 +109,45 @@ class CapturaAudio(private val alLeer: (FloatArray, Int) -> Unit) {
         return true
     }
 
+    /**
+     * Apaga lo que el telefono pueda tener encendido en esta entrada.
+     *
+     * La documentacion de Android pide que VOICE_RECOGNITION venga con el
+     * procesamiento apagado, pero no todos los telefonos lo cumplen: la
+     * ganancia automatica sube y baja sola y se come una cuerda delgada y
+     * callada, que es justo el caso del mi agudo. Se apaga a mano y se deja
+     * dicho en el diagnostico.
+     */
+    private fun apagarEfectos(r: AudioRecord) {
+        val sesion = r.audioSessionId
+        val apagados = mutableListOf<String>()
+        try {
+            val agc = AutomaticGainControl.create(sesion)
+            if (agc != null) {
+                agc.enabled = false
+                efectosVivos.add(agc)
+                apagados.add("ganancia automatica")
+            }
+        } catch (e: Exception) { }
+        try {
+            val eco = AcousticEchoCanceler.create(sesion)
+            if (eco != null) {
+                eco.enabled = false
+                efectosVivos.add(eco)
+                apagados.add("cancelacion de eco")
+            }
+        } catch (e: Exception) { }
+        try {
+            val ruido = NoiseSuppressor.create(sesion)
+            if (ruido != null) {
+                ruido.enabled = false
+                efectosVivos.add(ruido)
+                apagados.add("supresion de ruido")
+            }
+        } catch (e: Exception) { }
+        efectos = if (apagados.isEmpty()) "el telefono no reporta efectos" else "apagados: " + apagados.joinToString(", ")
+    }
+
     fun detener() {
         activo = false
         hilo?.let { try { it.join(400) } catch (e: InterruptedException) { } }
@@ -109,6 +157,10 @@ class CapturaAudio(private val alLeer: (FloatArray, Int) -> Unit) {
             it.release()
         }
         record = null
+        for (e in efectosVivos) {
+            try { e.release() } catch (ex: Exception) { }
+        }
+        efectosVivos.clear()
     }
 }
 

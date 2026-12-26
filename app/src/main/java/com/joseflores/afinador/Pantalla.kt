@@ -55,6 +55,7 @@ data class EstadoUi(
     val timbre: Timbre = Timbre.ORGANO,
     val precision: Precision = Precision.NORMAL,
     val escucha: Escucha = Escucha.AL_AIR,
+    val sensibilidad: Sensibilidad = Sensibilidad.NORMAL,
     val voz: Boolean = false,
     val ventana: Ventana = Ventana.PRINCIPAL,
     val pestana: Pestana = Pestana.SONIDOS,
@@ -82,6 +83,7 @@ fun Pantalla(
     onAlternarVoz: () -> Unit,
     onCambiarPrecision: () -> Unit,
     onCambiarEscucha: () -> Unit,
+    onCambiarSensibilidad: () -> Unit,
     onAbrir: (Dialogo) -> Unit,
     onCerrar: () -> Unit,
     onCopiar: () -> Unit,
@@ -101,7 +103,7 @@ fun Pantalla(
         Box(modifier = Modifier.weight(1f)) {
             when {
                 estado.ventana == Ventana.OPCIONES ->
-                    PantallaOpciones(estado, onElegirAfinacion, onElegirTimbre, onAlternarVoz, onCambiarPrecision, onCambiarEscucha, onAlternarModo, onAbrir, onIrA)
+                    PantallaOpciones(estado, onElegirAfinacion, onElegirTimbre, onAlternarVoz, onCambiarPrecision, onCambiarEscucha, onCambiarSensibilidad, onAlternarModo, onAbrir, onIrA)
                 estado.pestana == Pestana.AUTOMATICO ->
                     PantallaAutomatico(
                         estado, onAlternarEscucha, onIrA, onAlternarChasquidos,
@@ -283,6 +285,7 @@ private fun PantallaOpciones(
     onAlternarVoz: () -> Unit,
     onCambiarPrecision: () -> Unit,
     onCambiarEscucha: () -> Unit,
+    onCambiarSensibilidad: () -> Unit,
     onAlternarModo: () -> Unit,
     onAbrir: (Dialogo) -> Unit,
     onIrA: (Ventana) -> Unit
@@ -366,6 +369,28 @@ private fun PantallaOpciones(
                 }
         ) {
             Text("Escucha: " + estado.escucha.nombre, fontSize = 20.sp)
+        }
+
+        Text(
+            "Sensibilidad",
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.semantics { heading() }
+        )
+        // Alta para guitarra callada o electrica sin amplificar; Normal para
+        // cuarto ruidoso. Se guarda como los otros ajustes.
+        val siguienteSensibilidad = estado.sensibilidad.siguiente()
+        Button(
+            onClick = { onCambiarSensibilidad() },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp)
+                .semantics {
+                    contentDescription = "Sensibilidad: " + estado.sensibilidad.nombre +
+                        ". Toca para cambiar a " + siguienteSensibilidad.nombre
+                }
+        ) {
+            Text("Sensibilidad: " + estado.sensibilidad.nombre, fontSize = 20.sp)
         }
 
         Text(

@@ -24,6 +24,13 @@ object Umbral {
     @Volatile
     var precision: Precision = Precision.NORMAL
 
+    /**
+     * Cuanta senal se le pide al microfono. Cambia el piso de ruido del
+     * detector, no el umbral de afinado.
+     */
+    @Volatile
+    var sensibilidad: Sensibilidad = Sensibilidad.NORMAL
+
     /** Cents dentro de los cuales se declara afinada, segun el modo. */
     val AFINADA: Double get() = precision.afinada
 
@@ -57,4 +64,11 @@ object Umbral {
      * antes.
      */
     const val ATAQUE_MS = 60L
+
+    /**
+     * Piso de senal para creer que hay una nota, con sensibilidad Normal. La
+     * sensibilidad Alta lo baja; el detector y el aviso de "Senal baja" leen
+     * los dos de aqui.
+     */
+    const val PISO_RMS = 0.0012
 }

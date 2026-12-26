@@ -61,7 +61,11 @@ class Detector(
     private val techoAmplio: Double = 600.0
 ) {
 
-    private val pisoRms = 0.0012
+    /**
+     * Piso de senal para creer que hay una nota. Con sensibilidad Alta baja:
+     * una guitarra callada o desenchufada llega mas floja al microfono.
+     */
+    private val pisoRms: Double get() = Umbral.PISO_RMS * Umbral.sensibilidad.factor
     private val claridadMinima = 0.78
     private val picoRelativo = 0.90
     private val umbralYin = 0.16

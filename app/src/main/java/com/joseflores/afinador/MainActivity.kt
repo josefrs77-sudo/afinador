@@ -59,6 +59,11 @@ class MainActivity : ComponentActivity() {
     /** Ya se dijo "Afinada" para esta nota: ahora tocan los numeros finos. */
     private var afinadaDicha = false
     private var ultimoNivelFino = -1
+    /** Ajustes que se guardan en el telefono. */
+    private lateinit var ajustes: Ajustes
+    /** Ultimo texto de silencio dicho, para no repetirlo en bucle. */
+    private var ultimoSilencio = ""
+    private var ultimoSilencioHabladoMs = 0L
 
     private var ultimaVozMs = 0L
     private var hablando = false
@@ -136,6 +141,16 @@ class MainActivity : ComponentActivity() {
         }
         diagnostico.version = version
         estado = estado.copy(version = version)
+        // Los ajustes se recuerdan: un ajuste que se pierde hay que volver a
+        // ponerlo cada vez, y eso es trabajo para el usuario.
+        ajustes = Ajustes(this)
+        Umbral.precision = ajustes.precision
+        Umbral.sensibilidad = ajustes.sensibilidad
+        estado = estado.copy(
+            precision = ajustes.precision,
+            escucha = ajustes.escucha,
+            sensibilidad = ajustes.sensibilidad
+        )
 
         tts = TextToSpeech(this) { resultado ->
             vozLista = resultado == TextToSpeech.SUCCESS
@@ -164,6 +179,7 @@ class MainActivity : ComponentActivity() {
                         onAlternarVoz = { alternarVoz() },
                         onCambiarPrecision = { cambiarPrecision() },
                         onCambiarEscucha = { cambiarEscucha() },
+                        onCambiarSensibilidad = { cambiarSensibilidad() },
                         onAbrir = { d -> abrir(d) },
                         onCerrar = { estado = estado.copy(dialogo = Dialogo.NINGUNO) },
                         onCopiar = { copiar() },
@@ -337,6 +353,7 @@ class MainActivity : ComponentActivity() {
     private fun cambiarPrecision() {
         val nueva = estado.precision.siguiente()
         Umbral.precision = nueva
+        ajustes.precision = nueva
         estado = estado.copy(precision = nueva, mensaje = "Precisión: " + nueva.nombre)
         prepararObjetivo()
         // La del automatico se rehace sola cuando cambia la cuerda: se olvida
@@ -355,6 +372,7 @@ class MainActivity : ComponentActivity() {
      */
     private fun cambiarEscucha() {
         val nueva = estado.escucha.siguiente()
+        ajustes.escucha = nueva
         estado = estado.copy(escucha = nueva, mensaje = "Escucha: " + nueva.nombre)
         prepararObjetivo()
         cuerdaDetectada = -1
@@ -364,6 +382,35 @@ class MainActivity : ComponentActivity() {
             detectorAuto = Detector(cap.frecuencia, 1, rangoAmplio = true, techoAmplio = techoAuto())
         }
         hablar("Escucha: " + nueva.nombre)
+    }
+
+    /**
+     * Cambia la sensibilidad. Alta baja el piso de senal del detector: sirve
+     * para una guitarra callada o una electrica sin amplificar. El precio es
+     * que en un cuarto ruidoso se cuele mas ruido.
+     */
+    private fun cambiarSensibilidad() {
+        val nueva = estado.sensibilidad.siguiente()
+        Umbral.sensibilidad = nueva
+        ajustes.sensibilidad = nueva
+        estado = estado.copy(sensibilidad = nueva, mensaje = "Sensibilidad: " + nueva.nombre)
+        prepararObjetivo()
+        hablar("Sensibilidad: " + nueva.nombre)
+    }
+
+    /**
+     * Que se dice cuando no hay lectura: puede que no haya nada, o que haya
+     * algo demasiado bajo para medirlo. Para quien no ve la pantalla, la
+     * diferencia entre silencio y "acercate" es la diferencia entre pensar que
+     * la app no sirve y saber que hacer.
+     */
+    private fun mensajeSilencio(a: Analisis): String {
+        val piso = Umbral.PISO_RMS * Umbral.sensibilidad.factor
+        return when {
+            a.rmsEntrada >= piso * 0.6 -> "Señal baja"
+            a.motivo == "zumbido de la red" -> "Solo oigo el zumbido de la luz, no la cuerda."
+            else -> "No te oigo."
+        }
     }
 
     /** Hasta donde busca el modo automatico, segun lo que se escuche. */
@@ -438,7 +485,7 @@ class MainActivity : ComponentActivity() {
         cascadaAnotada = false
         sorderaHastaMs = 0L
         diagnostico.frecuenciaCaptura = cap.frecuencia
-        diagnostico.fuente = cap.fuente
+        diagnostico.fuente = cap.fuente + "; " + cap.efectos
         estado = estado.copy(escuchando = true, error = "", mensaje = "Escuchando la cuerda " + c.numero + ", " + c.nota + ".", detalle = "")
         hablar("Escuchando la cuerda " + c.numero + ", " + c.nota)
     }
@@ -500,7 +547,7 @@ class MainActivity : ComponentActivity() {
         sorderaHastaMs = 0L
         reiniciarEstabilidad = false
         diagnostico.frecuenciaCaptura = cap.frecuencia
-        diagnostico.fuente = cap.fuente
+        diagnostico.fuente = cap.fuente + "; " + cap.efectos
         estado = estado.copy(
             escuchandoAuto = true,
             error = "",
@@ -539,10 +586,17 @@ class MainActivity : ComponentActivity() {
 
         if (a.f0 <= 0.0 || a.estado == EstadoLectura.SILENCIO) {
             ultimoCentsAuto = 0.0
-            if (ultimoAvisoEmitido != Aviso.SILENCIO) {
+            val texto = mensajeSilencio(a)
+            if (ultimoAvisoEmitido != Aviso.SILENCIO || texto != ultimoSilencio) {
                 ultimoAvisoEmitido = Aviso.SILENCIO
+                // Se avisa cuando cambia, no en cada lectura, y con un minimo
+                // entre avisos para que no se vuelva un bucle.
+                val decir = texto != ultimoSilencio && ahora - ultimoSilencioHabladoMs > 3000L
+                if (decir) ultimoSilencioHabladoMs = ahora
+                ultimoSilencio = texto
                 runOnUiThread {
-                    estado = estado.copy(aviso = Aviso.SILENCIO, cents = 0.0, mensaje = "No te oigo.", detalle = "")
+                    estado = estado.copy(aviso = Aviso.SILENCIO, cents = 0.0, mensaje = texto, detalle = "")
+                    if (decir) hablarSiConviene(texto, estado.vozAuto)
                 }
             }
             return
@@ -768,7 +822,7 @@ class MainActivity : ComponentActivity() {
         Aviso.OCTAVA_ABAJO -> "Estas una octava abajo"
         Aviso.OCTAVA_ARRIBA -> "Estas una octava arriba"
         Aviso.INESTABLE -> "Lectura inestable, toca de nuevo"
-        Aviso.SILENCIO -> if (a.motivo == "zumbido de la red") "Solo oigo el zumbido de la luz, no la cuerda." else "No te oigo."
+        Aviso.SILENCIO -> mensajeSilencio(a)
         Aviso.NINGUNO -> "Casi"
     }
 
