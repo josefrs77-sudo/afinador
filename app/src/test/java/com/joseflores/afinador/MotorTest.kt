@@ -254,6 +254,44 @@ class MotorTest {
     }
 
     @Test
+    fun losGravesSeCompensan() {
+        // La norma ISO 226 dice que un Mi 2 necesita casi 14 dB mas que un Si 3
+        // para sonar igual de fuerte. La app no aplica todo eso (el altavoz no
+        // da para tanto), pero si tiene que subir mas cuanto mas grave.
+        val mi2 = Compensacion.factor(Musica.frecuencia(40))
+        val la2 = Compensacion.factor(Musica.frecuencia(45))
+        val re3 = Compensacion.factor(Musica.frecuencia(50))
+        val sol3 = Compensacion.factor(Musica.frecuencia(55))
+        val si3 = Compensacion.factor(Musica.frecuencia(59))
+        // Mi 2 y La 2 tocan el techo de 2x: el altavoz no da para mas. Lo que
+        // importa es que ninguno quede por debajo del otro ni del resto.
+        assertTrue("Mi 2 compensa tanto como La 2 o mas", mi2 >= la2)
+        assertTrue("La 2 mas que Re 3", la2 > re3)
+        assertTrue("Re 3 mas que Sol 3", re3 > sol3)
+        // Sol 3 esta a +2.4 dB segun la norma: se toca poco, no se deja igual.
+        assertTrue("Sol 3 se toca poco", sol3 >= 1.0 && sol3 < 1.4)
+        assertTrue("Si 3 es la referencia", abs(si3 - 1.0) < 0.01)
+        assertTrue("nada pasa de 2x, para no saturar", mi2 <= 2.0 && la2 <= 2.0)
+        assertTrue("Mi 2 deberia pedir cerca de 14 dB", Compensacion.decibelios(Musica.frecuencia(40)) > 12.0)
+    }
+
+    @Test
+    fun unTonoGraveSuenaMasFuerteQueUnoAgudo() {
+        fun pico(midi: Int): Double {
+            val g = GeneradorTono(fs, Musica.frecuencia(midi), Timbre.ORGANO)
+            val bloque = FloatArray(8192)
+            val ataque = FloatArray(4096)
+            g.siguiente(ataque, 0, ataque.size)
+            g.siguiente(bloque, 0, bloque.size)
+            var p = 0.0
+            for (v in bloque) if (abs(v) > p) p = abs(v).toDouble()
+            return p
+        }
+        assertTrue("el Mi grave tiene que sonar mas fuerte que el Si medio", pico(40) > pico(59))
+        assertTrue("y ninguno puede saturar", pico(40) <= 0.95)
+    }
+
+    @Test
     fun lasAfinacionesTienenLasCuerdasQueSeTocan() {
         assertEquals(6, Afinaciones.guitarra.cuerdas.size)
         assertEquals(4, Afinaciones.bajo4.cuerdas.size)

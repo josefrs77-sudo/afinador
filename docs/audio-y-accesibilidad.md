@@ -90,3 +90,38 @@ Revisado y descartado en este código:
   último aviso que emitió él mismo, no contra la pantalla.
 - **Cortes en seco**: antes de parar un sonido se baja su volumen, para no
   chasquear.
+
+## 4. Ciclo de vida: que la app se calle al salir y al apagar la pantalla
+
+Dos caminos distintos, porque el sistema no siempre avisa igual:
+
+- **Salir de la app**: `onStop()`. Ahí se corta el tono, el micrófono y la voz.
+- **Apagar la pantalla**: no siempre llega `onStop`, así que además se escucha el
+  aviso del sistema `ACTION_SCREEN_OFF` con un receptor registrado mientras la
+  actividad está visible y desregistrado al salir.
+  Fuentes: https://stackoverflow.com/questions/29592504/how-to-distinguish-between-the-screen-going-off-and-the-activity-being-sent-in-b
+  y https://stackoverflow.com/questions/36148242/how-to-prevent-call-to-onstop-on-screen-lock
+
+Al recibirlo se calla todo igual que al salir. También se para la voz del sistema
+(`TextToSpeech.stop()`), que no se corta sola.
+
+## 5. Volumen de los graves: compensación medida, no a ojo
+
+José dijo que el Mi, el La y el Re se oyen bajos y que el Sol, el Si y el Mi
+agudo están bien. Eso es exactamente lo que dice la norma **ISO 226:2003** de
+curvas de igual sonoridad: a 60 fon, respecto a un Si 3 (247 Hz) hacen falta
+
+| Nota | Frecuencia | Diferencia de nivel |
+| --- | --- | --- |
+| Mi 2 | 82.4 Hz | +13.9 dB |
+| La 2 | 110 Hz | +9.7 dB |
+| Re 3 | 146.8 Hz | +5.9 dB |
+| Sol 3 | 196 Hz | +2.4 dB |
+| Si 3 | 246.9 Hz | 0 dB (referencia) |
+| Mi 4 | 329.6 Hz | -2.6 dB |
+
+La app aplica esa curva con dos topes: no más de **+9 dB** de corrección (el
+altavoz de un teléfono no da un Mi grave fuerte sin deformarlo) y no más de
+**2× de amplitud** (para no saturar). El resultado: Mi 2 y La 2 quedan al tope,
+unos +6 dB; Re 3 +5.9 dB; Sol 3 +2.4 dB; Si 3 y Mi 4 sin cambio. No se sube el
+volumen general de la app: se empareja lo que suena más bajo.

@@ -1,9 +1,12 @@
 package com.joseflores.afinador
 
 import android.Manifest
+import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
@@ -62,6 +65,54 @@ class MainActivity : ComponentActivity() {
             )
             hablar("Sin permiso del microfono. Puedes afinar de oido con los tonos.")
         }
+    }
+
+    /**
+     * Con la pantalla apagada el sistema no siempre avisa con onStop, asi que
+     * ademas de atar el audio a la vida de la actividad se escucha el aviso de
+     * pantalla apagada. Un afinador no tiene nada que hacer sonando con el
+     * telefono en el bolsillo.
+     */
+    private val receptorPantalla = object : BroadcastReceiver() {
+        override fun onReceive(contexto: Context?, intento: Intent?) {
+            if (intento?.action == Intent.ACTION_SCREEN_OFF) {
+                callarTodo()
+            }
+        }
+    }
+    private var receptorPuesto = false
+
+    override fun onStart() {
+        super.onStart()
+        if (!receptorPuesto) {
+            try {
+                ContextCompat.registerReceiver(
+                    this,
+                    receptorPantalla,
+                    IntentFilter(Intent.ACTION_SCREEN_OFF),
+                    ContextCompat.RECEIVER_NOT_EXPORTED
+                )
+                receptorPuesto = true
+            } catch (e: Exception) {
+                // Si no se puede, queda el corte de onStop.
+            }
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (receptorPuesto) {
+            try { unregisterReceiver(receptorPantalla) } catch (e: Exception) { }
+            receptorPuesto = false
+        }
+        callarTodo()
+    }
+
+    /** Corta tono, microfono y voz: al salir de la app o al apagarse la pantalla. */
+    private fun callarTodo() {
+        detenerTodo()
+        try { tts?.stop() } catch (e: Exception) { }
+        hablando = false
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

@@ -181,7 +181,10 @@ class GeneradorTono(
             ajustados.add(Componente(c.frecuencia, g))
         }
         val suma = ajustados.sumOf { it.ganancia }
-        val escala = if (suma > 0.0) 0.45 / suma else 0.0
+        // La compensacion de graves sube el conjunto, no solo la fundamental: lo
+        // que se empareja es la fuerza con la que suena la nota.
+        val compensacion = Compensacion.factor(f0)
+        val escala = if (suma > 0.0) 0.45 * compensacion / suma else 0.0
         componentes = ajustados.map { Componente(it.frecuencia, it.ganancia * escala) }
         fases = DoubleArray(componentes.size)
     }

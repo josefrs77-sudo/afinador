@@ -1,5 +1,6 @@
 package com.joseflores.afinador
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -71,6 +72,11 @@ fun Pantalla(
     onPedirPermiso: () -> Unit,
     onIrA: (Ventana) -> Unit
 ) {
+    // Atras vuelve a la pantalla anterior, no cierra la app.
+    BackHandler(enabled = estado.ventana == Ventana.OPCIONES) {
+        onIrA(Ventana.PRINCIPAL)
+    }
+
     if (estado.ventana == Ventana.OPCIONES) {
         PantallaOpciones(estado, onElegirAfinacion, onElegirTimbre, onAlternarVoz, onAlternarModo, onAbrir, onIrA)
     } else {
