@@ -182,9 +182,11 @@ object Musica {
         return Coincidencia(mejor, mejorCents, abs(mejorCents) <= 100.0)
     }
 
-    fun bandaEntra(objetivo: Double): Double = if (objetivo < 80.0) 6.0 else 5.0
+    /** Banda de entrada a "afinada". Sale de [Umbral], para que sea una sola constante. */
+    fun bandaEntra(objetivo: Double): Double = Umbral.AFINADA
 
-    fun bandaSale(objetivo: Double): Double = if (objetivo < 80.0) 10.0 else 8.0
+    /** Banda de salida de "afinada": mas ancha que la de entrada, por la histeresis. */
+    fun bandaSale(objetivo: Double): Double = Umbral.SALIR
 
     fun sostenidoMs(objetivo: Double): Long = if (objetivo < 80.0) 700L else 500L
 }

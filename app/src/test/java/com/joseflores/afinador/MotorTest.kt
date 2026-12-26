@@ -171,7 +171,7 @@ class MotorTest {
         val a2 = Musica.frecuencia(45)
         val e = Estabilidad(Musica.bandaEntra(a2), Musica.bandaSale(a2), Musica.sostenidoMs(a2))
         val afinada = Analisis(EstadoLectura.CERCA, a2, 1.0, 1.0, 0.0, a2, a2, a2, 0.2, 0.2, "ok", 8192, fs)
-        val apenas = Analisis(EstadoLectura.CERCA, a2, 4.5, 1.0, 0.0, a2, a2, a2, 0.2, 0.2, "ok", 8192, fs)
+        val apenas = Analisis(EstadoLectura.CERCA, a2, 2.5, 1.0, 0.0, a2, a2, a2, 0.2, 0.2, "ok", 8192, fs)
         val fuera = Analisis(EstadoLectura.BAJA, a2, -9.0, 1.0, 0.0, a2, a2, a2, 0.2, 0.2, "ok", 8192, fs)
         var t = 0L
         repeat(5) { t += 120; e.actualizar(afinada, t) }
@@ -337,8 +337,8 @@ class MotorTest {
         assertEquals(10, Voz.nivel(11.0))
         assertEquals(5, Voz.nivel(7.0))
         assertEquals(4, Voz.nivel(4.6))
-        assertEquals(1, Voz.nivel(1.2))
-        assertEquals("por debajo de un cent ya esta afinada", 0, Voz.nivel(0.4))
+        assertEquals("dentro de la ventana no hay numero", 0, Voz.nivel(Umbral.AFINADA - 0.1))
+        assertEquals("justo fuera de la ventana ya hay numero", 2, Voz.nivel(Umbral.AFINADA + 0.1))
         assertEquals("Cuarenta", Voz.palabra(40))
         assertEquals("Quince", Voz.palabra(15))
         assertEquals("Afinada", Voz.palabra(0))
@@ -351,6 +351,18 @@ class MotorTest {
             anterior = n
             c -= 0.25
         }
+    }
+
+    @Test
+    fun elUmbralDeAfinadoEsUnaSolaConstante() {
+        // Si manana se cambia a +-1, tiene que cambiar el estado, la histeresis
+        // y la voz a la vez.
+        for (midi in listOf(40, 45, 50, 55, 59, 64)) {
+            val f = Musica.frecuencia(midi)
+            assertEquals(Umbral.AFINADA, Musica.bandaEntra(f), 0.001)
+            assertEquals(Umbral.SALIR, Musica.bandaSale(f), 0.001)
+        }
+        assertTrue("la salida tiene que ser mas ancha que la entrada", Umbral.SALIR > Umbral.AFINADA)
     }
 
     @Test

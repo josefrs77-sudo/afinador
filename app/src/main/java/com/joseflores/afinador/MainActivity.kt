@@ -523,8 +523,9 @@ class MainActivity : ComponentActivity() {
         val cambio = aviso != ultimoAvisoEmitido
         if (cambio) ultimoAvisoEmitido = aviso
         // La voz dice cuanto falta, cada vez mas fino, no solo la direccion.
-        val nivel = Voz.nivel(cents)
-        val hablarNivel = nivel != ultimoNivelVoz
+        // "Afinada" solo cuando el estado lo confirma, no por estar cerca.
+        val nivel = if (aviso == Aviso.AFINADA) 0 else Voz.nivel(cents)
+        val hablarNivel = if (nivel == 0 && aviso != Aviso.AFINADA) false else nivel != ultimoNivelVoz
         if (hablarNivel) ultimoNivelVoz = nivel
         val detalle = String.format(Locale.US, "%+.0f cents, %.1f Hz", cents, a.f0)
         runOnUiThread {

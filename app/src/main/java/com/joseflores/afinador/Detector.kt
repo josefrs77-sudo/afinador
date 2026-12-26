@@ -297,6 +297,9 @@ class Detector(
             return Analisis(EstadoLectura.SILENCIO, f0, cents, maximo, aperiodicidad, f0Nsdf, f0Yin, f0Twm, rms, rmsEntrada, "zumbido de la red", ventana, fsAnalisis)
         }
 
+        // Clasificacion gruesa: quien decide si esta afinada es Estabilidad,
+        // con la ventana de [Umbral]. Esto solo separa "por debajo", "por
+        // encima" y "cerca" para el resto del flujo.
         val estado = when {
             cents < -5.0 -> EstadoLectura.BAJA
             cents > 5.0 -> EstadoLectura.ALTA

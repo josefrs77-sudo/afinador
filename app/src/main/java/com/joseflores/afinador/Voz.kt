@@ -24,7 +24,9 @@ object Voz {
         return when {
             error >= 20.0 -> (error / 10.0).toInt() * 10
             error >= 5.0 -> (error / 5.0).toInt() * 5
-            error >= 1.0 -> error.toInt()
+            // Dentro de la ventana de afinado no se dicen numeros: de ahi se
+            // encarga el "Afinada", que solo sale cuando el estado lo confirma.
+            error > Umbral.AFINADA -> error.toInt()
             else -> 0
         }
     }

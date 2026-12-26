@@ -125,3 +125,20 @@ altavoz de un teléfono no da un Mi grave fuerte sin deformarlo) y no más de
 **2× de amplitud** (para no saturar). El resultado: Mi 2 y La 2 quedan al tope,
 unos +6 dB; Re 3 +5.9 dB; Sol 3 +2.4 dB; Si 3 y Mi 4 sin cambio. No se sube el
 volumen general de la app: se empareja lo que suena más bajo.
+
+## 6. Cuándo se declara "afinada"
+
+Dos números en un solo sitio (`Umbral.kt`): se declara afinada dentro de ±2 cents
+y no se quita hasta pasarse de ±3. Cambiar esos dos números cambia a la vez el
+estado, la histéresis y lo que dice la voz.
+
+Por qué ±2: el estándar de la industria son ±3 cents; los afinadores de pedal,
+±1; los de estrobo, ±0.1. El oído distingue unos 5 cents en una nota sola y 2 o
+3 en un unísono por el batido. Y el micrófono de un teléfono se equivoca él solo
+alrededor de 1 cent en notas normales y hasta 2 en las graves: exigir cero
+exacto no significa nada.
+
+Efecto en la voz: con la ventana en ±2 la cuenta termina en "tres" y de ahí pasa
+a "afinada", sin decir "dos" ni "uno". Con la ventana en ±1 sí se oirían. Por eso
+la voz no dice números dentro de la ventana: de ahí se encarga el "afinada", que
+solo sale cuando el estado lo confirma y no por estar cerca.
