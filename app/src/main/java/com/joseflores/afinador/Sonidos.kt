@@ -79,10 +79,19 @@ object Sonidos {
      * 0.000578 x frecuencia x cents, que en cuerdas de 41 a 330 Hz es como mucho
      * 0.19 x cents, o sea al menos tres veces mas lento que este pulso.
      */
+    /**
+     * Cuantos chasquidos por segundo, segun lo lejos que este la cuerda.
+     *
+     * Un chasquido por segundo por cada cent, que es la escala del estrobo de
+     * py-tuner: un cent de desviacion, una franja por segundo, en cualquier
+     * nota. El tope de ocho por segundo no es del estrobo, es nuestro: cada
+     * chasquido deja sordo al microfono 18 ms, y ocho por segundo ya son 144 ms
+     * de cada segundo. Mas que eso deja de sonar a ritmo y suena a ruido.
+     */
     fun ritmoChasquido(cents: Double): Double {
         val error = kotlin.math.abs(cents)
         if (error < 1.0) return 0.0
-        return (0.6 * error).coerceIn(0.5, 8.0)
+        return error.coerceIn(1.0, 8.0)
     }
 
     fun chasquido(fs: Int = FS): FloatArray {

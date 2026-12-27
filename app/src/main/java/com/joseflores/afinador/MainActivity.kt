@@ -72,6 +72,13 @@ class MainActivity : ComponentActivity() {
     private var ultimoAvisoEmitido = Aviso.SILENCIO
     private var cascadaAnotada = false
     private val diagnostico = Diagnostico()
+    /** Elige la cuerda en la pestana Automatico sin que parpadee. */
+    private val notaEstable = NotaEstable()
+    /** Los avisos de silencio, solo cuando la condicion dura. */
+    private val avisoSilencio = AvisoDeSilencio()
+    /** El audio de otro que suena por el altavoz, como la voz del lector de pantalla. */
+    private var audioAjeno: AudioAjeno? = null
+    @Volatile private var audioAjenoHastaMs = 0L
 
     private val pedirPermiso = registerForActivityResult(ActivityResultContracts.RequestPermission()) { concedido ->
         if (concedido) {
@@ -116,6 +123,7 @@ class MainActivity : ComponentActivity() {
                 // Si no se puede, queda el corte de onStop.
             }
         }
+        audioAjeno?.empezar()
     }
 
     override fun onStop() {
@@ -124,6 +132,7 @@ class MainActivity : ComponentActivity() {
             try { unregisterReceiver(receptorPantalla) } catch (e: Exception) { }
             receptorPuesto = false
         }
+        audioAjeno?.parar()
         callarTodo()
     }
 
@@ -167,12 +176,32 @@ class MainActivity : ComponentActivity() {
             if (vozLista) {
                 try { tts?.setLanguage(Locale("es", "MX")) } catch (e: Exception) { }
                 tts?.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
-                    override fun onStart(utteranceId: String?) { hablando = true }
-                    override fun onDone(utteranceId: String?) { hablando = false }
+                    // La app se oye a si misma: mientras habla no se decide
+                    // nada, y se espera la cola del altavoz al terminar.
+                    override fun onStart(utteranceId: String?) {
+                        hablando = true
+                        sorderaHastaMs = Long.MAX_VALUE
+                    }
+
+                    override fun onDone(utteranceId: String?) {
+                        hablando = false
+                        sorderaHastaMs = System.currentTimeMillis() + Umbral.COLA_SORDERA_MS
+                    }
+
                     @Deprecated("Deprecated in Java")
-                    override fun onError(utteranceId: String?) { hablando = false }
+                    override fun onError(utteranceId: String?) {
+                        hablando = false
+                        sorderaHastaMs = System.currentTimeMillis() + Umbral.COLA_SORDERA_MS
+                    }
                 })
             }
+        }
+
+        // El audio de otro (la voz del lector de pantalla) tambien entra al
+        // microfono: mientras suena, la app no decide nada.
+        audioAjeno = AudioAjeno(this) { sonando ->
+            audioAjenoHastaMs =
+                if (sonando) Long.MAX_VALUE else System.currentTimeMillis() + Umbral.COLA_SORDERA_MS
         }
 
         setContent {
@@ -420,7 +449,9 @@ class MainActivity : ComponentActivity() {
         estabilidadAuto?.reiniciar()
         val cap = captura
         if (cap != null) {
-            detectorAuto = Detector(cap.frecuencia, 1, rangoAmplio = true, techoAmplio = techoAuto())
+            detectorAuto = nuevoDetectorAuto(cap.frecuencia)
+            notaEstable.reiniciar()
+            avisoSilencio.reiniciar()
         }
         hablar("Escucha: " + nueva.nombre)
     }
@@ -477,13 +508,17 @@ class MainActivity : ComponentActivity() {
      * diferencia entre silencio y "acercate" es la diferencia entre pensar que
      * la app no sirve y saber que hacer.
      */
-    private fun mensajeSilencio(a: Analisis): String {
-        val piso = Umbral.PISO_RMS * Umbral.sensibilidad.factor
-        return when {
-            a.rmsEntrada >= piso * 0.6 -> "Señal baja"
-            a.motivo == "zumbido de la red" -> "Solo oigo el zumbido de la luz, no la cuerda."
-            else -> "No te oigo."
-        }
+    private fun mensajeSilencio(a: Analisis): String = AvisoDeSilencio.texto(a.motivo, a.haySonido)
+
+    /**
+     * El texto que toca cuando no hay lectura, o null si todavia no toca
+     * decirlo: los cuadros de transicion (llenar la ventana, descartar el
+     * ataque) no son silencio, y una condicion que acaba de aparecer tampoco se
+     * anuncia hasta que dura.
+     */
+    private fun silencioPersistente(a: Analisis, ahoraMs: Long): String? {
+        if (a.motivo == "llenando la ventana" || a.motivo == "descartando el ataque") return null
+        return avisoSilencio.actualizar(ahoraMs, AvisoDeSilencio.texto(a.motivo, a.haySonido))
     }
 
     /** Hasta donde busca el modo automatico, segun lo que se escuche. */
@@ -505,6 +540,7 @@ class MainActivity : ComponentActivity() {
         afinadaDicha = false
         ultimoNivelFino = -1
         estabilidadAuto?.reiniciar()
+        notaEstable.reiniciar()
         val c = estado.afinacion.cuerdas.getOrNull(indice) ?: return
         estado = estado.copy(cuerdaAuto = indice, notaAuto = c.nota, autoSegura = true)
         hablar("Ahora " + c.nota)
@@ -551,6 +587,8 @@ class MainActivity : ComponentActivity() {
         captura = cap
         detector = Detector(cap.frecuencia, 1)
         detector?.depurar = false
+        notaEstable.reiniciar()
+        avisoSilencio.reiniciar()
         estabilidad = Estabilidad(Musica.bandaEntra(objetivo), Musica.bandaSale(objetivo), Musica.sostenidoMs(objetivo))
         ultimoAviso = Aviso.SILENCIO
         ultimoAvisoEmitido = Aviso.SILENCIO
@@ -572,6 +610,8 @@ class MainActivity : ComponentActivity() {
         detectorAuto = null
         estabilidadAuto = null
         cuerdaDetectada = -1
+        notaEstable.reiniciar()
+        avisoSilencio.reiniciar()
         pararChasquidos()
         if (estado.escuchando || estado.escuchandoAuto) {
             estado = estado.copy(
@@ -618,8 +658,10 @@ class MainActivity : ComponentActivity() {
             return
         }
         captura = cap
-        detectorAuto = Detector(cap.frecuencia, 1, rangoAmplio = true, techoAmplio = techoAuto())
+        detectorAuto = nuevoDetectorAuto(cap.frecuencia)
         estabilidadAuto = null
+        notaEstable.reiniciar()
+        avisoSilencio.reiniciar()
         ultimoAvisoEmitido = Aviso.SILENCIO
         sorderaHastaMs = 0L
         reiniciarEstabilidad = false
@@ -638,12 +680,25 @@ class MainActivity : ComponentActivity() {
         if (estado.chasquidos) arrancarChasquidos()
     }
 
+    /**
+     * El detector de la pestana Automatico, con las cuerdas de la afinacion como
+     * mapa: la lectura se compara con la cuerda en la que cae, no con la mas
+     * grave, y la busqueda queda acotada a la afinacion.
+     */
+    private fun nuevoDetectorAuto(frecuencia: Int): Detector {
+        val cuerdas = estado.afinacion.cuerdas
+            .map { Musica.objetivo(it.midi, estado.escucha) }
+            .sorted()
+            .toDoubleArray()
+        return Detector(frecuencia, 1, rangoAmplio = true, techoAmplio = techoAuto(), cuerdas = cuerdas)
+    }
+
     /** Corre en el hilo del audio. */
     private fun procesarAuto(hop: FloatArray) {
         val d = detectorAuto ?: return
         val a = d.analizar(hop, objetivoAuto)
         val ahora = System.currentTimeMillis()
-        if (ahora < sorderaHastaMs) {
+        if (ahora < maxOf(sorderaHastaMs, audioAjenoHastaMs)) {
             reiniciarEstabilidad = true
             return
         }
@@ -663,28 +718,35 @@ class MainActivity : ComponentActivity() {
 
         if (a.f0 <= 0.0 || a.estado == EstadoLectura.SILENCIO) {
             ultimoCentsAuto = 0.0
-            val texto = mensajeSilencio(a)
-            if (ultimoAvisoEmitido != Aviso.SILENCIO || texto != ultimoSilencio) {
+            notaEstable.actualizar(ahora / 1000.0, -1, 0.0, false)
+            val texto = silencioPersistente(a, ahora)
+            if (texto != null && texto != ultimoSilencio) {
                 ultimoAvisoEmitido = Aviso.SILENCIO
-                // Se avisa cuando cambia, no en cada lectura, y con un minimo
-                // entre avisos para que no se vuelva un bucle.
-                val decir = texto != ultimoSilencio && ahora - ultimoSilencioHabladoMs > 3000L
-                if (decir) ultimoSilencioHabladoMs = ahora
                 ultimoSilencio = texto
+                ultimoSilencioHabladoMs = ahora
                 runOnUiThread {
                     estado = estado.copy(aviso = Aviso.SILENCIO, cents = 0.0, mensaje = texto, detalle = "")
-                    if (decir) hablarSiConviene(texto, estado.vozAuto)
+                    hablarSiConviene(texto, estado.vozAuto)
                 }
             }
             return
         }
+        avisoSilencio.reiniciar()
         if (a.estado == EstadoLectura.FUERA) {
             ultimoCentsAuto = 0.0
+            notaEstable.actualizar(ahora / 1000.0, -1, 0.0, false)
             return
         }
 
         val co = Musica.cuerdaMasCercana(a.f0, estado.afinacion, estado.escucha) ?: return
-        val indice = if (cuerdaFijada >= 0) cuerdaFijada else co.indice
+        val propuesta = if (cuerdaFijada >= 0) cuerdaFijada else a.indiceCuerda
+        val candidata = estado.afinacion.cuerdas.getOrNull(propuesta) ?: return
+        // La cuerda no cambia por un cuadro suelto, y menos si la que aparece es
+        // un armonico de la que venia sonando.
+        val sostenida = notaEstable.actualizar(
+            ahora / 1000.0, propuesta, Musica.objetivo(candidata.midi, estado.escucha), a.pulsacion
+        )
+        val indice = if (cuerdaFijada >= 0) cuerdaFijada else (sostenida ?: return)
         val cuerda = estado.afinacion.cuerdas.getOrNull(indice) ?: return
         val objetivoCuerda = Musica.objetivo(cuerda.midi, estado.escucha)
 
@@ -715,7 +777,10 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        val cents = Musica.cents(a.f0, objetivoCuerda)
+        // Si la cuerda esta fijada a mano, la lectura se pliega a su octava:
+        // una cuerda floja o un armonico no deben cambiar de cuerda la pantalla.
+        val f0Mostrada = if (cuerdaFijada >= 0) Octava.contraObjetivo(a.f0, objetivoCuerda) else a.f0
+        val cents = Musica.cents(f0Mostrada, objetivoCuerda)
         ultimoCentsAuto = cents
         val banda = Musica.bandaEntra(objetivoCuerda)
         val estadoLectura = when {
@@ -756,7 +821,7 @@ class MainActivity : ComponentActivity() {
                 ultimoNivelVoz = nivel
             }
         }
-        val detalle = String.format(Locale.US, "%+.0f cents, %.1f Hz", cents, a.f0)
+        val detalle = String.format(Locale.US, "%+.0f cents, %.1f Hz", cents, f0Mostrada)
         runOnUiThread {
             estado = estado.copy(aviso = aviso, cents = cents, detalle = detalle, mensaje = mensajeAuto(aviso))
             if (cambio && estado.avisosSonido) {
@@ -836,11 +901,11 @@ class MainActivity : ComponentActivity() {
 
         // Mientras la app esta sonando no se decide nada: si se decidiera, el
         // microfono oiria el propio aviso y volveria a sonar.
-        if (ahora < sorderaHastaMs) {
+        if (ahora < maxOf(sorderaHastaMs, audioAjenoHastaMs)) {
             reiniciarEstabilidad = true
             return
         }
-        // Ataque del pulso: los primeros 60 ms no son la cuerda.
+        // Ataque del pulso: los primeros 150 ms no son la cuerda.
         if (a.enAtaque) {
             reiniciarEstabilidad = true
             return
@@ -857,11 +922,19 @@ class MainActivity : ComponentActivity() {
         if (aviso != ultimoAviso || contador % 40 == 0) {
             diagnostico.anotar(a, objetivo, aviso, ahora)
         }
+        // Sin lectura, el mensaje sale solo cuando la condicion dura: un aviso
+        // que aparece y desaparece cada segundo es peor que el silencio.
+        val silencio = if (aviso == Aviso.SILENCIO) silencioPersistente(a, ahora) else null
+        if (aviso == Aviso.SILENCIO) {
+            if (silencio == null) return
+        } else {
+            avisoSilencio.reiniciar()
+        }
         // La pantalla se refresca ocho veces por segundo, no en cada salto: mas
         // rapido no se lee y solo hace parpadear al lector de pantalla.
         if (aviso == ultimoAviso && contador % 8 != 0) return
         ultimoAviso = aviso
-        val mensaje = mensajeDe(aviso, a)
+        val mensaje = silencio ?: mensajeDe(aviso, a)
         val detalle = if (a.f0 > 0) {
             val cents = Musica.cents(a.f0, objetivo)
             String.format(Locale.US, "%+.0f cents, %.1f Hz", cents, a.f0)

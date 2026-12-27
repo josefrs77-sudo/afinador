@@ -58,12 +58,16 @@ object Umbral {
      * un defecto del microfono (paper de CCRMA, DAFx 2009), y por eso el otro
      * afinador "se mueve" al pulsar. Ademas en los primeros milisegundos esta
      * el ruido del dedo o de la una. Los afinadores que funcionan no miden ahi:
-     * HeyTuner tira los primeros 60 ms.
+     * HeyTuner tira los primeros 60 ms y TuneLit los primeros 150, porque "una
+     * cuerda recien pulsada suena alta". Se toman los 150 de TuneLit: con la
+     * ventana larga y la mediana que ya hay, 90 ms mas de espera no se notan y
+     * ahorran el arranque agudo.
      *
-     * Con esto el contador de [ESTABLE_MS] arranca despues del ataque, no
-     * antes.
+     * El ataque ya no se descarta en cada cuadro que sube de nivel, sino solo
+     * cuando de verdad hay una pulsacion (ver [PULSACION_VECES]). Con esto el
+     * contador de [ESTABLE_MS] arranca despues del ataque, no antes.
      */
-    const val ATAQUE_MS = 60L
+    const val ATAQUE_MS = 150L
 
     /**
      * Piso de senal para creer que hay una nota, con sensibilidad Normal. La
@@ -73,14 +77,34 @@ object Umbral {
     const val PISO_RMS = 0.0012
 
     /**
-     * Que parte de la energia tiene que caer en armonicos de la nota elegida
-     * para creer que hay una sola cuerda sonando.
+     * Cuanto tiene que subir el nivel sobre la envolvente de los ultimos
+     * [PULSACION_ENVOLVENTE_S] segundos para reconocer una pulsacion nueva.
      *
-     * Con dos cuerdas a la vez, o con ruido, los parciales que no son de la
-     * nota se comen una parte grande de la energia. Cuando pasa, la app se
-     * calla: no da numero y no inventa cuerda. Es distinto de la ambiguedad de
-     * una nota limpia (el armonico del Re grave en Re abierto), donde si hay
-     * que preguntar cual es.
+     * Es la regla con la que py-tuner encuentra sus pulsaciones (1.5 veces la
+     * envolvente de 0.3 s), y es mejor que un umbral fijo: una cuerda que decae
+     * nunca lo dispara, y un pulso de verdad, si.
+     */
+    const val PULSACION_VECES = 1.5
+
+    /** Constante de tiempo de esa envolvente, en segundos. */
+    const val PULSACION_ENVOLVENTE_S = 0.3
+
+    /**
+     * Cola de sordera despues de que la app, o el lector de pantalla, terminan
+     * de hablar: el altavoz no se calla en el mismo instante en que el motor de
+     * voz dice que termino.
+     */
+    const val COLA_SORDERA_MS = 150L
+
+    /**
+     * Que parte de la energia de los parciales cae en armonicos de la nota.
+     *
+     * Ya NO decide nada: se mide y se anota en el diagnostico. Con el umbral
+     * puesto (0.70) una sola cuerda limpia se rechazaba, porque una cuerda real
+     * tiene los parciales corridos por su rigidez y porque el aplanado del
+     * espectro hace que un pico de ruido cuente como parcial. Quien decide si
+     * hay una nota es la claridad y el acuerdo entre los dos metodos, que ya
+     * estaban.
      */
     const val PUREZA_MINIMA = 0.70
 }

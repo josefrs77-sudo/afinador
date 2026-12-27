@@ -144,20 +144,37 @@ object Musica {
         1200.0 * ln(frecuencia / objetivo) / ln(2.0)
 
     /**
-     * Ventana de analisis: la mas chica que contiene al menos siete periodos de
-     * la nota mas grave que se va a medir. Siete periodos es la regla que usan
-     * los afinadores que funcionan; con menos, una cuerda grave no se puede
-     * medir. Se redondea a potencia de dos para poder usar la FFT.
+     * Cuantos periodos de la nota tiene que abarcar la ventana de analisis.
+     *
+     * Dieciseis, que es lo que usa py-tuner (su ajuste periods vale 16 por
+     * defecto) y lo que hace que una sola lectura ya sea precisa: con siete
+     * periodos el error mediano es de menos de medio cent, pero la dispersion
+     * entre lecturas es de varios cents, y de ahi sale la sensacion de que la
+     * aguja tiembla. TuneLit pide cuatro periodos como minimo absoluto; con
+     * dieciseis vamos por encima de ese minimo y de lo que pide el otro.
+     */
+    const val PERIODOS_VENTANA = 16.0
+
+    /**
+     * Ventana de analisis: la mas chica que contiene PERIODOS_VENTANA periodos
+     * de la nota mas grave que se va a medir, redondeada a potencia de dos para
+     * poder usar la FFT. El tope de 32768 muestras son 683 ms a 48 kHz: la
+     * cuerda mas grave del bajo (Si 0) entra justo con sus dieciseis periodos.
      */
     fun ventana(objetivo: Double, fs: Int = 48000): Int {
-        val minimo = (7.0 * fs / objetivo).toInt()
+        val minimo = (PERIODOS_VENTANA * fs / objetivo).toInt()
         var n = 2048
-        while (n < minimo && n < 16384) n *= 2
+        while (n < minimo && n < 32768) n *= 2
         return n
     }
 
-    /** Salto entre lecturas: se refresca seguido sin recalcular todo cada bloque. */
-    fun salto(ventana: Int): Int = maxOf(512, ventana / 8)
+    /**
+     * Salto entre lecturas: la ventana se refresca seguido sin recalcular todo
+     * cada bloque. Va topado a 2048 muestras (42.7 ms, unas 23 lecturas por
+     * segundo) para que alargar la ventana no haga mas lenta la respuesta: la
+     * ventana larga da precision, el salto corto da frescura.
+     */
+    fun salto(ventana: Int): Int = minOf(2048, maxOf(512, ventana / 8))
 
     /**
      * Cual de las cuerdas de la afinacion es la que suena, para el modo

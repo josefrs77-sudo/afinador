@@ -50,7 +50,7 @@ class MotorTest {
         val cuantos = min(24, (9000.0 / f).toInt())
         for (h in 1..cuantos) {
             val amp = 1.0 / h.toDouble().pow(1.25)
-            val decaimiento = 2.0 + h * 1.6
+            val decaimiento = 0.7 + h * 0.8
             val fase = rnd.nextDouble() * 2 * PI
             for (i in 0 until n) {
                 val t = i.toDouble() / fs
@@ -83,7 +83,7 @@ class MotorTest {
     private fun largo(objetivo: Double): Int {
         val ventana = Musica.ventana(objetivo, fs)
         val ataque = (Umbral.ATAQUE_MS * fs / 1000L).toInt()
-        return 2 * ventana + ataque + 6 * Musica.salto(ventana)
+        return 2 * ventana + ataque + 16 * Musica.salto(ventana)
     }
 
     /** Alimenta saltos como en la app y devuelve la ultima lectura. */
@@ -93,10 +93,9 @@ class MotorTest {
         val salto = Musica.salto(ventana)
         var inicio = 0
         var ultimo = d.analizar(FloatArray(salto), objetivo)
-        while (inicio < senal.size) {
-            val fin = min(senal.size, inicio + salto)
+        while (inicio + salto <= senal.size) {
             val hop = FloatArray(salto)
-            System.arraycopy(senal, inicio, hop, 0, fin - inicio)
+            System.arraycopy(senal, inicio, hop, 0, salto)
             ultimo = d.analizar(hop, objetivo)
             inicio += salto
         }
@@ -137,10 +136,22 @@ class MotorTest {
     }
 
     @Test
-    fun noSeTragaUnaOctava() {
+    fun laOctavaSeCorrigeEnVezDeAnunciarse() {
+        // Una lectura una octava arriba o abajo es la misma cuerda: se pliega a
+        // la octava del objetivo y se sigue afinando, en vez de anunciar el
+        // error y dejar de dar los cents. Es la correccion que describe
+        // TuneLit: se prueban el medio y el doble periodo.
         val a2 = Musica.frecuencia(45)
-        comprobar("una octava arriba", seno(a2 * 2, largo(a2)), a2, EstadoLectura.OCTAVA_ARRIBA)
-        comprobar("una octava abajo", seno(a2 / 2, largo(a2)), a2, EstadoLectura.OCTAVA_ABAJO)
+        // El plegado, en la cuenta: la misma nota una octava arriba o abajo.
+        assertEquals(110.0, Octava.contraObjetivo(220.0, 110.0), 0.01)
+        assertEquals(110.0, Octava.contraObjetivo(55.0, 110.0), 0.01)
+        // Y una lectura que no es la misma nota no se toca.
+        assertEquals(82.41, Octava.contraObjetivo(82.41, 110.0), 0.01)
+        // Con el motor: una lectura una octava arriba se pliega y sigue afinada.
+        comprobar("una octava arriba", seno(a2 * 2, largo(a2)), a2, EstadoLectura.CERCA)
+        // Y una lectura lejana de verdad no se disimula: sigue diciendo que
+        // esta muy baja.
+        comprobar("una cuarta abajo", seno(a2 * 0.75, largo(a2)), a2, EstadoLectura.BAJA)
     }
 
     @Test
@@ -324,11 +335,13 @@ class MotorTest {
         assertEquals("afinada no hace chasquidos", 0.0, Sonidos.ritmoChasquido(0.0), 0.001)
         assertEquals("menos de un cent tampoco", 0.0, Sonidos.ritmoChasquido(0.9), 0.001)
         // Proporcional al error.
-        assertTrue(Sonidos.ritmoChasquido(2.0) < Sonidos.ritmoChasquido(10.0))
-        assertTrue(Sonidos.ritmoChasquido(10.0) < Sonidos.ritmoChasquido(30.0))
-        assertEquals("0.6 por cent", 6.0, Sonidos.ritmoChasquido(10.0), 0.01)
+        assertTrue(Sonidos.ritmoChasquido(2.0) < Sonidos.ritmoChasquido(4.0))
+        assertTrue(Sonidos.ritmoChasquido(4.0) < Sonidos.ritmoChasquido(7.0))
+        assertEquals("arriba del tope ya no sube", Sonidos.ritmoChasquido(30.0), Sonidos.ritmoChasquido(12.0), 0.001)
+        assertEquals("uno por cent, como el estrobo", 5.0, Sonidos.ritmoChasquido(5.0), 0.01)
+        assertEquals("a 3 cents, tres por segundo", 3.0, Sonidos.ritmoChasquido(3.0), 0.01)
         assertEquals("tope de 8 por segundo", 8.0, Sonidos.ritmoChasquido(200.0), 0.01)
-        assertEquals("a 20 cents ya esta en el tope", 8.0, Sonidos.ritmoChasquido(20.0), 0.01)
+        assertEquals("a 8 cents ya esta en el tope", 8.0, Sonidos.ritmoChasquido(8.0), 0.01)
         // Y el chasquido existe, es corto y no es mudo.
         val c = Sonidos.chasquido()
         assertEquals("8 milisegundos", (0.008 * 48000).toInt(), c.size)
@@ -559,7 +572,7 @@ class MotorTest {
         // Al pulsar, la cuerda arranca alta y con ruido de dedo. Esos primeros
         // 60 ms no se miden, y el contador de los 300 ms arranca despues.
         val a2 = Musica.frecuencia(45)
-        val senal = pulsada(a2, 30000)
+        val senal = pulsada(a2, largo(a2))
         val d = Detector(fs, 1)
         val ventana = Musica.ventana(a2, fs)
         val salto = Musica.salto(ventana)
@@ -657,7 +670,7 @@ class MotorTest {
             // Ni la estabilidad ni el ataque dependen del modo.
             assertEquals(300L, Musica.sostenidoMs(a2))
             assertEquals(300L, Umbral.ESTABLE_MS)
-            assertEquals(60L, Umbral.ATAQUE_MS)
+            assertEquals(150L, Umbral.ATAQUE_MS)
             // Y el predeterminado es Normal.
             assertEquals(Precision.NORMAL, Precision.NORMAL.siguiente().siguiente())
         } finally {
@@ -766,7 +779,7 @@ class MotorTest {
             }
             Umbral.precision = Precision.NORMAL
             assertEquals("los 300 ms son los mismos", 300L, Musica.sostenidoMs(Musica.objetivo(45, Escucha.ARMONICO)))
-            assertEquals("y el ataque tambien", 60L, Umbral.ATAQUE_MS)
+            assertEquals("y el ataque tambien", 150L, Umbral.ATAQUE_MS)
         } finally {
             Umbral.precision = Precision.NORMAL
         }
@@ -908,15 +921,22 @@ class MotorTest {
     }
 
     @Test
-    fun conDosCuerdasALaVezNoDaNumeroNiCuerda() {
-        // Dos cuerdas sonando juntas: la lectura no es de fiar y la app se
-        // calla. Ni numero ni cuerda inventada.
+    fun conDosCuerdasNoInventaUnaNota() {
+        // Dos cuerdas sonando juntas: la lectura es una de las dos, nunca una
+        // nota que no esta sonando.
         val a2 = Musica.frecuencia(45)
         val e3 = Musica.frecuencia(52)
         val dos = sumar(pulsada(a2, largo(a2)), pulsada(e3, largo(a2), 7))
         val a = medir(dos, a2)
-        assertEquals("con dos cuerdas no se opina", EstadoLectura.FUERA, a.estado)
-        assertTrue("y se dice por que: " + a.motivo, a.motivo.contains("dos cuerdas"))
+        // Sin el filtro de pureza, con dos cuerdas la app lee una de las dos,
+        // como cualquier afinador cromatico; lo que no puede pasar es que
+        // invente una nota que no esta sonando.
+        assertTrue("la lectura tiene que ser una de las dos cuerdas", a.f0 > 0.0)
+        val cents = Musica.cents(a.f0, a2)
+        assertTrue(
+            "o la La 2, o su quinta: " + cents + " cents (" + a.motivo + ")",
+            abs(cents) <= 5.0 || abs(cents - 700.0) <= 20.0
+        )
         // Una sola cuerda, en cambio, se lee sin problema.
         val una = medir(pulsada(a2, largo(a2)), a2)
         assertEquals(EstadoLectura.CERCA, una.estado)
@@ -935,5 +955,155 @@ class MotorTest {
         val a = medir(seno(armonico, largo(armonico)), armonico)
         assertTrue("la nota sola si se lee", a.estado != EstadoLectura.SILENCIO && a.f0 > 0.0)
         assertEquals("y afinada", 0.0, Musica.cents(a.f0, armonico), 5.0)
+    }
+
+    // --- estabilidad de la 0.5.0
+
+    /** Las frecuencias objetivo de una afinacion, como las arma la app. */
+    private fun objetivos(a: Afinacion, escucha: Escucha = Escucha.AL_AIR): DoubleArray =
+        a.cuerdas.map { Musica.objetivo(it.midi, escucha) }.sorted().toDoubleArray()
+
+    /** Alimenta saltos al detector automatico y devuelve la ultima lectura con nota. */
+    private fun medirAuto(senal: FloatArray, cuerdas: DoubleArray): Analisis {
+        val d = Detector(fs, 1, rangoAmplio = true, techoAmplio = 600.0, cuerdas = cuerdas)
+        val salto = Musica.salto(Musica.ventana(cuerdas.first(), fs))
+        var inicio = 0
+        var ultimo = d.analizar(FloatArray(salto), cuerdas.first())
+        var ultimoConNota: Analisis? = null
+        while (inicio + salto <= senal.size) {
+            val hop = FloatArray(salto)
+            System.arraycopy(senal, inicio, hop, 0, salto)
+            ultimo = d.analizar(hop, cuerdas.first())
+            if (ultimo.indiceCuerda >= 0) ultimoConNota = ultimo
+            inicio += salto
+        }
+        return ultimoConNota ?: ultimo
+    }
+
+    @Test
+    fun lasSeisCuerdasSeLeenEnAutomatico() {
+        // La prueba que faltaba: en la pestana Automatico cada cuerda tiene que
+        // caer en su sitio. Antes todo se comparaba contra la cuerda mas grave
+        // y cuatro de las seis se descartaban.
+        val g = Afinaciones.guitarra
+        val cuerdas = objetivos(g)
+        for ((i, c) in g.cuerdas.withIndex()) {
+            val f = Musica.objetivo(c.midi, Escucha.AL_AIR)
+            val a = medirAuto(pulsada(f, largo(cuerdas.first())), cuerdas)
+            assertEquals("la cuerda " + c.nota + " tiene que caer en su indice", i, a.indiceCuerda)
+            assertTrue("y afinada: " + a.estado + ", " + a.cents + " cents", abs(a.cents) <= 5.0)
+        }
+    }
+
+    @Test
+    fun enAutomaticoLaOctavaNoCambiaDeCuerda() {
+        // La cola de una nota se lee a ratos una octava abajo. Con la cuerda que
+        // ya venia sonando mandando, la pantalla no cambia de cuerda.
+        val g = Afinaciones.guitarra
+        val cuerdas = objetivos(g)
+        val mi4 = Musica.objetivo(64, Escucha.AL_AIR)
+        val total = 2 * largo(cuerdas.first())
+        val mitad = total / 2
+        val senal = FloatArray(total)
+        val primera = pulsada(mi4, mitad)
+        val segunda = seno(mi4 / 2.0, total - mitad)
+        System.arraycopy(primera, 0, senal, 0, mitad)
+        System.arraycopy(segunda, 0, senal, mitad, total - mitad)
+        val a = medirAuto(senal, cuerdas)
+        assertEquals("sigue siendo el Mi 4", 5, a.indiceCuerda)
+    }
+
+    @Test
+    fun elCambioDeNotaNoParpadea() {
+        val n = NotaEstable()
+        val la2 = Musica.frecuencia(45)
+        val re3 = Musica.frecuencia(50)
+        assertTrue("todavia no hay nota", n.actualizar(0.0, 1, la2, true) == null)
+        assertEquals("a la segunda lectura se sostiene", 1, n.actualizar(0.05, 1, la2, false))
+        assertEquals("un cuadro suelto no manda", 1, n.actualizar(0.10, 2, re3, false))
+        assertEquals("y el siguiente, tampoco", 1, n.actualizar(0.15, 1, la2, false))
+        // Detras de una pulsacion no se espera el tiempo: dos cuadros seguidos
+        // bastan. (El requisito de dos cuadros es de la referencia y no se
+        // salta: un solo cuadro nunca cambia la cuerda.)
+        assertEquals("un cuadro no manda ni con pulsacion", 1, n.actualizar(0.20, 2, re3, true))
+        assertEquals("dos si, sin esperar", 2, n.actualizar(0.25, 2, re3, false))
+        val m = NotaEstable()
+        val la3 = Musica.frecuencia(57)
+        m.actualizar(0.0, 1, la2, true)
+        assertEquals(1, m.actualizar(0.05, 1, la2, false))
+        m.actualizar(0.10, 3, la3, false)
+        assertEquals("a los 0.3 s todavia no", 1, m.actualizar(0.40, 3, la3, false))
+        assertEquals("a los 0.6 s si", 3, m.actualizar(0.75, 3, la3, false))
+        val otra = NotaEstable()
+        otra.actualizar(0.0, 1, la2, true)
+        assertEquals(1, otra.actualizar(0.05, 1, la2, false))
+        otra.actualizar(0.10, 2, re3, false)
+        assertEquals("a los 0.3 s ya es la otra", 2, otra.actualizar(0.40, 2, re3, false))
+    }
+
+    @Test
+    fun laPuertaDeRuidoAprendeElFondoDelCuarto() {
+        val piso = PisoRuido()
+        assertTrue("al arrancar no se sabe nada", piso.puertaDb() == null)
+        var t = 0.0
+        repeat(30) {
+            piso.actualizar(-55.0, false, t)
+            t += 0.02
+        }
+        val puerta = piso.puertaDb()
+        assertTrue("la puerta queda sobre el fondo: " + puerta, puerta != null && abs(puerta - (-45.0)) < 1.0)
+        val antes = piso.pisoDb
+        repeat(50) {
+            piso.actualizar(-20.0, true, t)
+            t += 0.02
+        }
+        assertEquals("el fondo no se come la nota", antes, piso.pisoDb)
+        piso.actualizar(-30.0, false, t + 1.0)
+        assertTrue("sube despacio", piso.pisoDb!! < -30.0)
+    }
+
+    @Test
+    fun elAvisoDeSilencioEsperaYNoConfundeRuidoConSenalBaja() {
+        val soloRuido = medir(ruido(largo(110.0), 0.0004), 110.0)
+        assertEquals("no es señal baja", AvisoDeSilencio.NO_TE_OIGO, AvisoDeSilencio.texto(soloRuido.motivo, soloRuido.haySonido))
+        val muchoRuido = medir(ruido(largo(110.0), 0.02), 110.0)
+        assertTrue("hay sonido", muchoRuido.haySonido)
+        assertEquals("y es señal baja", AvisoDeSilencio.SENAL_BAJA, AvisoDeSilencio.texto(muchoRuido.motivo, muchoRuido.haySonido))
+        val aviso = AvisoDeSilencio()
+        assertTrue("todavia no", aviso.actualizar(1000L, AvisoDeSilencio.NO_TE_OIGO) == null)
+        assertTrue("a los 200 ms tampoco", aviso.actualizar(1200L, AvisoDeSilencio.NO_TE_OIGO) == null)
+        assertEquals("a los 300 ms si", AvisoDeSilencio.NO_TE_OIGO, aviso.actualizar(1300L, AvisoDeSilencio.NO_TE_OIGO))
+        assertTrue("y no se repite", aviso.actualizar(1600L, AvisoDeSilencio.NO_TE_OIGO) == null)
+    }
+
+    @Test
+    fun elAtaqueSoloSeDescartaAlPrincipioDeLaNota() {
+        // El ataque se descarta cuando se pulsa, y solo entonces: los cuadros
+        // del ataque tienen que estar todos antes de la primera lectura. Antes
+        // se disparaba cada vez que el nivel subia, y eso cortaba la nota a
+        // media cuerda.
+        val a2 = Musica.frecuencia(45)
+        val senal = pulsada(a2, largo(a2))
+        val d = Detector(fs, 1)
+        val salto = Musica.salto(Musica.ventana(a2, fs))
+        var inicio = 0
+        var ataques = 0
+        var ataquesDespuesDeLeer = 0
+        var yaLeyo = false
+        while (inicio < senal.size) {
+            val fin = min(senal.size, inicio + salto)
+            val hop = FloatArray(salto)
+            System.arraycopy(senal, inicio, hop, 0, fin - inicio)
+            val a = d.analizar(hop, a2)
+            if (a.enAtaque) {
+                ataques++
+                if (yaLeyo) ataquesDespuesDeLeer++
+            } else if (a.f0 > 0.0) {
+                yaLeyo = true
+            }
+            inicio += salto
+        }
+        assertTrue("la pulsacion tiene su ataque", ataques > 0)
+        assertEquals("y no se vuelve a disparar a media nota", 0, ataquesDespuesDeLeer)
     }
 }

@@ -21,6 +21,9 @@ class Estabilidad(
     private val sostenidoMs: Long
 ) {
 
+    /** Desde cuando la lectura no es de fiar, para no avisarlo con un cuadro suelto. */
+    private var desdeInestableMs = 0L
+
     private val historial = ArrayDeque<Double>()
     private var estado = Aviso.SILENCIO
     private var desdeCerca = 0L
@@ -30,6 +33,7 @@ class Estabilidad(
         historial.clear()
         estado = Aviso.SILENCIO
         desdeCerca = 0L
+        desdeInestableMs = 0L
         ultimaValida = 0L
     }
 
@@ -38,21 +42,17 @@ class Estabilidad(
             reiniciar()
             return Aviso.SILENCIO
         }
-        when (a.estado) {
-            EstadoLectura.OCTAVA_ABAJO -> {
-                estado = Aviso.OCTAVA_ABAJO
-                return estado
-            }
-            EstadoLectura.OCTAVA_ARRIBA -> {
-                estado = Aviso.OCTAVA_ARRIBA
-                return estado
-            }
-            EstadoLectura.FUERA -> {
-                estado = Aviso.INESTABLE
-                return estado
-            }
-            else -> Unit
+        // La octava ya no llega hasta aqui: el detector la corrige antes de
+        // clasificar. Lo que queda es la lectura que no es de fiar, y esa pasa
+        // por el mismo criterio de persistencia que "afinada": un cuadro suelto
+        // con los dos metodos en desacuerdo no cambia nada, y el aviso de
+        // lectura inestable sale solo si la condicion se sostiene.
+        if (a.estado == EstadoLectura.FUERA) {
+            if (desdeInestableMs == 0L) desdeInestableMs = ahoraMs
+            if (ahoraMs - desdeInestableMs >= sostenidoMs) estado = Aviso.INESTABLE
+            return estado
         }
+        desdeInestableMs = 0L
 
         ultimaValida = ahoraMs
         historial.addLast(a.cents)

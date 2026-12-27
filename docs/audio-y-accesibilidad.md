@@ -299,3 +299,303 @@ grave es una nota limpia (pureza alta) pero el mapa de cuerdas no es único, y
 ahí la app sí pregunta "¿Es el armónico de Re 2?" en vez de callarse o de
 afirmar. Callar cuando hay duda de la señal, preguntar cuando la duda es del
 mapa.
+
+## 16. La 0.5.0: estabilidad
+
+José probó la 0.4.0 y la encontró inestable: alternaba "señal baja" y "lectura
+inestable", a veces decía que estaba una octava abajo y dejaba de dar cents, y
+al deslizar el dedo la voz de su lector de pantalla entraba por el micrófono.
+Esta sección deja, arreglo por arreglo, qué se cambió, de dónde sale y cómo lo
+resolvieron otros. Nada de umbrales inventados: cuando un número no viene de
+una fuente, se dice de dónde sale.
+
+### 16.1 La pestaña Automático compara contra la cuerda que suena
+
+**Qué pasaba.** El detector decidía "una octava arriba / una octava abajo / muy
+lejos" comparando la nota oída contra un solo objetivo, y en la pestaña
+Automático ese objetivo era siempre la cuerda más grave de la afinación. Medido
+con señales sintéticas, así se descartaban cuatro de las seis cuerdas: Re 3,
+Sol 3 y Si 3 daban cero lecturas de 28, y el Mi 4 salía como "una octava
+arriba".
+
+**Qué se hizo.** En la pestaña Automático el detector recibe la lista de las
+cuerdas de la afinación (`Detector.cuerdas`) y la lectura se compara con la
+cuerda en la que cae. Además, el desajuste por armónicos dejó de cambiar la
+lectura: se sigue calculando para el diagnóstico, pero no manda, porque su
+cuenta no penaliza los lugares de armónico vacíos y cualquier submúltiplo de la
+nota le parecía igual de bueno (al Mi 4 le daba por buena la mitad de la mitad).
+
+**Fuente.** TuneLit, "How the tuner works": cada candidata se compara con las
+cuerdas de la afinación, y se prueban el medio y el doble periodo.
+https://tunelit.com/how-the-tuner-works/
+py-tuner acota además la búsqueda a las cuerdas: de una cuarta bajo la más
+grave a una quinta sobre la más aguda, para que lo que queda fuera no pueda
+pasar por una nota (Tuner.kt, `STRING_BELOW` y `STRING_ABOVE`).
+https://codeberg.org/nivaca/py-tuner-android
+
+### 16.2 "Inestable" y "octava" ya no se deciden con un cuadro
+
+**Qué pasaba.** En `Estabilidad`, los estados "inestable" y "octava" se
+devolvían en el acto, sin pasar por la mediana ni por la confirmación
+sostenida. Un solo cuadro con los dos métodos en desacuerdo cambiaba la
+pantalla y hablaba.
+
+**Qué se hizo.** La octava se corrige antes de clasificar (16.3), así que ese
+estado ya no llega. La lectura que no es de fiar pasa por el mismo criterio que
+"afinada": el aviso sale solo si la condición dura `Umbral.ESTABLE_MS`, los
+mismos 300 ms.
+
+**Fuente.** Los 300 ms son los de HeyTuner (±2 cents sostenidos 300 ms) y los
+de TuneLit (0.3 s dentro de la ventana para dar la cuerda por afinada).
+https://heytuner.com/guides/how-the-tuner-works
+https://tunelit.com/how-the-tuner-works/
+La confirmación en dos cuadros seguidos para aceptar una lectura nueva es de
+py-tuner (`Stabilizer.confirm`). https://codeberg.org/nivaca/py-tuner-android
+
+### 16.3 La octava se corrige en vez de anunciarse
+
+**Qué pasaba.** Con la cuerda elegida, una lectura a la mitad de su frecuencia
+salía como "estás una octava abajo" y la app dejaba de dar cents, en vez de
+corregir y seguir.
+
+**Qué se hizo.** Nuevo `Octava`: en la pestaña Sonidos la lectura se pliega a
+la octava de su objetivo cuando de verdad es la misma nota una octava arriba o
+abajo (dentro de 60 cents); una lectura lejana se deja como está, para no
+disimular que está muy alta o muy baja. En la Automática se prueban la mitad,
+la propia y el doble contra las cuerdas, y manda la cuerda que ya venía
+sonando.
+
+**Fuente.** TuneLit: "every candidate is compared with the strings of your
+tuning, and half and double periods are tested, so a strong overtone is not
+mistaken for the note". https://tunelit.com/how-the-tuner-works/
+El radio de 60 cents y la continuidad con la nota que ya sonaba son de
+py-tuner (`CONTINUITY_DB`, candidatos a menos de 60 cents).
+https://codeberg.org/nivaca/py-tuner-android
+
+### 16.4 Sordera mientras habla la app y mientras habla el lector
+
+**Qué pasaba.** La app se ponía sorda mientras sonaban sus avisos y sus
+chasquidos, pero no mientras hablaba su propia voz; y la voz del lector de
+pantalla entraba al micrófono sin que nada la distinguiera de una cuerda.
+
+**Qué se hizo.** La voz de la app ensordece el micrófono desde que empieza
+hasta 150 ms después de terminar (`Umbral.COLA_SORDERA_MS`). Para el audio de
+otros, `AudioAjeno` escucha las reproducciones activas del teléfono y se calla
+mientras haya una de uso `USAGE_ASSISTANCE_ACCESSIBILITY` o `USAGE_ASSISTANT`,
+también con 150 ms de cola.
+
+**Fuente.** Android define `USAGE_ASSISTANCE_ACCESSIBILITY` como el uso "para
+accesibilidad, como el de un lector de pantalla", y las reproducciones activas
+se consultan con `AudioManager.getActivePlaybackConfigurations()` o se reciben
+con `registerAudioPlaybackCallback` (API 26, la mínima de la app).
+https://developer.android.com/reference/android/media/AudioAttributes
+https://developer.android.com/reference/android/media/AudioManager
+Los 150 ms de cola son la decisión de esta app: el altavoz no se calla en el
+mismo instante en que el motor de voz avisa que terminó.
+Lo honesto: si un lector no marca su audio con ese uso, esto no lo ve. Por eso
+el resto del afinador no depende solo de esto, sino también de la persistencia
+de 16.2.
+
+### 16.5 "Señal baja" solo si dura, y "no te oigo" cuando no hay nada
+
+**Qué pasaba.** El mensaje "señal baja" salía con solo ruido de cuarto, cuando
+el nivel pasaba del 60% del piso. Mandaba a acercar el teléfono sin motivo.
+
+**Qué se hizo.** `AvisoDeSilencio` decide el texto y espera 300 ms antes de
+mostrarlo o decirlo. Y la diferencia importa: si el nivel no supera la puerta
+de ruido, es "no te oigo"; si hay sonido pero no alcanza para medirlo, es
+"señal baja"; si es el zumbido de la luz, se dice eso.
+
+**Fuente.** La puerta de ruido de 16.6 es la que separa un caso del otro; la
+persistencia de 300 ms, la misma de 16.2.
+
+### 16.6 Puerta de ruido aprendida
+
+**Qué pasaba.** El piso era un número fijo (0.0012), igual en un cuarto callado
+que en uno ruidoso.
+
+**Qué se hizo.** Nuevo `PisoRuido`: mide el fondo del cuarto mientras no suena
+nada, y mientras suena una nota el fondo solo baja, nunca sube (si no, una nota
+sostenida se volvería el fondo). Un sonido pasa si queda 10 dB sobre ese fondo,
+o sobre el piso fijo, el mayor de los dos. Necesita medio segundo de fondo para
+cerrar la puerta; antes de eso solo cuenta el piso fijo.
+
+**Fuente.** py-tuner (`noise.py`, clase `NoiseFloor`): piso aprendido, 10 dB de
+puerta, 0.5 s de aprendizaje, y el piso que solo baja mientras suena una nota.
+https://codeberg.org/nivaca/py-tuner-android
+HeyTuner describe la misma idea: "a noise gate that tracks the background level
+of the room as it changes". https://heytuner.com/guides/how-the-tuner-works
+
+### 16.7 Ataque: se descarta cuando hay pulsación, no en cada subida
+
+**Qué pasaba.** El ataque se descartaba cada vez que el nivel subía de golpe
+(3 veces sobre el nivel suavizado), y el umbral era fijo: 60 ms.
+
+**Qué se hizo.** La pulsación se reconoce como en la referencia: el nivel de
+este bloque supera 1.5 veces la envolvente de los últimos 0.3 s
+(`Umbral.PULSACION_VECES`, `PULSACION_ENVOLVENTE_S`). Cuando la hay, se
+descartan 150 ms y la ventana se vuelve a llenar. Una cuerda que decae ya no
+dispara nada.
+
+**Fuente.** La regla de la pulsación es de py-tuner (`Tuner.onset`:
+`ONSET_RATIO` 1.5 sobre `ONSET_ENVELOPE_S` 0.3).
+https://codeberg.org/nivaca/py-tuner-android
+Los 150 ms son de TuneLit ("a fresh pluck rings sharp, so the first 150 ms
+after it are skipped"); HeyTuner tira 60. Se toman los 150 porque con la
+ventana larga y la mediana no se notan.
+https://tunelit.com/how-the-tuner-works/ https://heytuner.com/guides/how-the-tuner-works
+
+### 16.8 Ventana fina de 7 a 16 periodos
+
+**Qué pasaba.** La ventana tenía 7 periodos de la nota más grave (85 ms para el
+Mi 2). El error mediano era bueno (menos de medio cent), pero la dispersión
+entre lecturas era de varios cents.
+
+**Qué se hizo.** `Musica.PERIODOS_VENTANA` pasa a 16, con tope de 32768
+muestras (683 ms). El salto entre lecturas se queda topado en 2048 muestras
+(42.7 ms, 23 lecturas por segundo): la ventana larga da precisión, el salto
+corto da frescura.
+
+**Fuente.** py-tuner usa 16 periodos por defecto (`Settings.periods = 16.0`) y
+un salto de 25 ms (`Tuner.HOP`). https://codeberg.org/nivaca/py-tuner-android
+TuneLit pide cuatro periodos como mínimo y da 85 ms para el Mi 2 y 341 ms para
+el Si 0 del bajo; con 16 periodos quedamos por encima de ese mínimo y en los
+mismos tiempos para las graves. https://tunelit.com/how-the-tuner-works/
+
+### 16.9 Cambio de nota con confirmación y esperas
+
+**Qué pasaba.** La cuerda que la app creía oír se recalculaba en cada cuadro,
+así que en la cola de una nota podía saltar a otra cuerda y reiniciar la
+confirmación de "afinada" una y otra vez.
+
+**Qué se hizo.** Nuevo `NotaEstable`: la cuerda sostenida no cambia por un
+cuadro suelto (hacen falta dos seguidos); una nota nueva tiene que durar 0.3 s,
+y 0.6 s si es un pariente armónico de la que sonaba (octava, quinta, duodécima,
+doble octava); detrás de una pulsación no se espera el tiempo, solo los dos
+cuadros; un cuadro sin lectura borra el cambio que esperaba; y una nota se
+suelta tras 0.4 s sin verse.
+
+**Fuente.** py-tuner (`Stabilizer`): `confirm = 2`, `NO_ONSET_S = 0.3`,
+`RELATED_S = 0.6`, relaciones 2, 1.5, 3 y 4 con 50 cents de margen,
+`PLUCK_GAP_S` y `HOLD = 0.4`.
+https://codeberg.org/nivaca/py-tuner-android
+
+### 16.10 Chasquidos a un chasquido por segundo por cent
+
+**Qué pasaba.** Los chasquidos iban a 0.6 por segundo por cent, con piso de
+0.5 y tope de 8 por segundo.
+
+**Qué se hizo.** Un chasquido por segundo por cent, que es la escala del
+estribo de la referencia, y el tope se queda en 8 por segundo. Por debajo de un
+cent no hay chasquidos.
+
+**Fuente.** py-tuner (`Strobe.STRIPES_PER_CENT = 1.0`): un cent de desviación
+es una franja por segundo, en cualquier nota.
+https://codeberg.org/nivaca/py-tuner-android
+El tope de 8 no es de ellos: es de esta app, porque cada chasquido deja sordo
+al micrófono 18 ms y ocho por segundo ya son 144 ms de cada segundo.
+
+### 16.11 La pureza deja de decidir
+
+**Qué pasaba.** La 0.5.0 empezó con un filtro de pureza armónica (0.70) que
+descartaba la lectura cuando la energía no caía en armónicos enteros.
+
+**Qué se hizo.** Ya no decide: se mide y se anota en el diagnóstico
+(`pureza=`). Medido con señales sintéticas, una sola cuerda limpia da 1.00 y
+dos cuerdas dan 0.50, así que el número sirve para el diagnóstico; lo que no
+hace es rechazar lecturas. Consecuencia honesta: con dos cuerdas sonando a la
+vez, la app ahora lee una de las dos, como cualquier afinador cromático, en vez
+de callarse. Si se quiere recuperar el silencio, hace falta un criterio nuevo,
+no el umbral inventado.
+
+**Fuente.** La decisión de quitarlo es de José; el criterio que lo sustituye
+(la claridad y el acuerdo entre los dos métodos) ya estaba en la app desde la
+0.1.0, y es el que describe HeyTuner: "shows a reading only when they agree".
+https://heytuner.com/guides/how-the-tuner-works
+
+## 17. Lo que dicen los músicos y los técnicos
+
+José pidió mirar también lo práctico, lo que no está en la documentación de
+programación, para que el afinador se comporte como alguien que afina de
+verdad. Cada punto dice qué es, de dónde sale y qué cambia o no cambia aquí.
+
+### 17.1 Dónde se pulsa cambia el contenido de armónicos
+
+**Qué es.** El punto de la cuerda donde se pulsa decide qué modos se excitan:
+pulsar cerca de un nodo apaga ese armónico. Pulsar cerca del puente deja la
+fundamental floja y los agudos fuertes; pulsar hacia el centro de la cuerda da
+una fundamental más llena.
+**De dónde sale.** Carral, "Plucking the String: The Excitation Mechanism of
+the Guitar" (Acoustical Society of America), que cita a Campbell y Greated:
+"plucking near to an antinode for a particular mode will excite it, but not
+other modes which have a node at that point".
+https://acoustics.org/pressroom/httpdocs/160th/carral.html
+**Qué cambia aquí.** Nada en el código, y conviene decirlo: la app no puede
+elegir por dónde pulsa el músico. Sí explica por qué la puerta de ruido y la
+ventana larga importan: una fundamental floja es lo normal cuando se pulsa
+cerca del puente, y el detector no debe rendirse por eso. Queda para el texto
+de ayuda la recomendación de pulsar hacia el centro.
+
+### 17.2 La cuerda nueva se estira y se va de tono
+
+**Qué es.** Una cuerda nueva necesita varias afinadas antes de quedarse: se
+asienta en el puente y en la cejuela y cede al estirarse. El consejo de los
+fabricantes es afinar, levantar la cuerda con suavidad a lo largo, volver a
+afinar, y repetir hasta que aguante.
+**De dónde sale.** S.I.T. Strings, "Why won't my new strings stay in tune?":
+"it's normal for new strings to need several tuning adjustments before they
+settle". https://sitstrings.com/pages/help-center/why-wont-my-new-strings-stay-in-tune
+**Qué cambia aquí.** Nada en el código: la app ya sigue la cuerda mientras se
+asienta, y la mediana y la persistencia evitan que un cambio lento se lea como
+inestabilidad. Lo que sí conviene es que quien afina sepa que una cuerda nueva
+bajando de tono no es un fallo del afinador; eso va al texto de ayuda.
+
+### 17.3 Se afina subiendo, no bajando
+
+**Qué es.** La práctica de los técnicos es acercarse a la nota desde abajo. Si
+se pasa de tono, se baja por debajo del objetivo y se vuelve a subir. La razón
+es la holgura: al bajar, la cuerda se queda con tensión de más en un lado de la
+cejuela y del clavijero, y vuelve a desafinarse sola. La fricción en la cejuela
+es la causa más común de que una guitarra no se quede afinada.
+**De dónde sale.** Sweetwater, "Tuning Stability": "always tune the string UP to
+pitch… if you overshoot the target pitch when tuning up, drop the pitch of the
+string back below the target pitch so you can tune the string up to pitch".
+https://www.sweetwater.com/insync/tuning-stability/
+StewMac, "5 Reasons Your Guitar Won't Stay In Tune": la fricción en la cejuela
+es la causa de la mayoría de los problemas de estabilidad.
+https://www.stewmac.com/video-and-ideas/online-resources/learn-about-string-action-and-setup/5-reasons-your-guitar-wont-stay-in-tune/
+**Qué cambia aquí.** Nada en el código, y es una decisión: la app ya dice
+"Sube" cuando está baja y "Baja" cuando está alta, y quien afina decide cómo
+llega. Cambiar la voz para pedir "baja y vuelve a subir" sería una orden más
+larga en cada corrección y no está pedido. Queda anotado como idea para el
+texto de ayuda.
+
+### 17.4 Las cuerdas graves del bajo: fundamental débil y armónico del traste 12
+
+**Qué es.** En las cuerdas graves la fundamental llega muy floja al micrófono
+de un teléfono, que está hecho para voces y recorta por debajo de unos 100 Hz;
+el periodo sigue estando en los armónicos, así que la nota se puede medir
+igual, pero es más frágil. Por eso los bajistas afinan las graves con el
+armónico del traste 12, que suena una octava arriba y llega fuerte.
+**De dónde sale.** TuneLit, "How the tuner works": en su modelo de micrófono de
+teléfono la fundamental del Si 0 llega 20.5 dB más floja y la del La 0 22.5 dB;
+para las graves recomienda "play the 12th-fret harmonic and switch on the ×2
+harmonic mode". https://tunelit.com/how-the-tuner-works/
+**Qué cambia aquí.** Ya estaba: el modo "armónico" (Escucha.ARMONICO) es
+exactamente eso, y el detector mide la claridad también sobre una copia
+pasabajos para que una fundamental débil no la hunda. Lo que cambia en la 0.5.0
+es que la ventana de las graves es más larga (16 periodos: 341 ms para el Si 0
+del bajo), que es lo que TuneLit pide para esas cuerdas.
+
+### 17.5 Otras prácticas que se revisaron y no cambian nada
+
+- **Mutar las otras cuerdas al afinar.** Es buena práctica, pero la app no
+  puede hacerla por el músico; lo que sí hace es no inventar una cuerda cuando
+  la lectura no es de fiar (16.2 y 16.9).
+- **Afinar es la cuerda al aire; la entonación se ajusta en el traste 12.**
+  Son dos cosas distintas y la app solo hace la primera. El modo armónico no es
+  entonación: sirve para oír mejor una cuerda grave, no para mover el puente.
+- **La temperatura y la humedad mueven la afinación.** Cierto y fuera del
+  alcance de la app: no hay nada que medir ahí que cambie una decisión.
+- **Afinar con la pastilla magnética tirando de la cuerda.** Afecta a la
+  lectura de un afinador de pinza, no al micrófono del teléfono. No aplica.

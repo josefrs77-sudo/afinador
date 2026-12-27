@@ -28,7 +28,17 @@ data class Analisis(
     val ventana: Int,
     val fsAnalisis: Int,
     /** La nota acaba de entrar: todavia se esta descartando el ataque. */
-    val enAtaque: Boolean = false
+    val enAtaque: Boolean = false,
+    /** En el modo automatico, la cuerda en la que cae la lectura (-1 en el modo Sonidos). */
+    val indiceCuerda: Int = -1,
+    /** Que parte de la energia de los parciales cae en armonicos de la nota. Solo para el diagnostico. */
+    val pureza: Double = 0.0,
+    /** Si el nivel de entrada supera la puerta de ruido del cuarto. */
+    val haySonido: Boolean = false,
+    /** La puerta de ruido en dBFS que se aplico en este cuadro. */
+    val puertaDb: Double = 0.0,
+    /** Si este cuadro trae una pulsacion nueva. */
+    val pulsacion: Boolean = false
 )
 
 /**
@@ -58,7 +68,14 @@ class Detector(
      * sube una octava: el armonico de la primera cuerda de la guitarra ya esta
      * en 659 Hz.
      */
-    private val techoAmplio: Double = 600.0
+    private val techoAmplio: Double = 600.0,
+    /**
+     * Las frecuencias de las cuerdas de la afinacion, en orden. Con la lista
+     * vacia el detector trabaja contra un solo objetivo (modo Sonidos); con la
+     * lista puesta (modo Automatico) la lectura se compara con la cuerda en la
+     * que cae, probando la mitad y el doble del periodo.
+     */
+    private val cuerdas: DoubleArray = doubleArrayOf()
 ) {
 
     /**
@@ -79,6 +96,16 @@ class Detector(
     private var rmsSuave = 0.0
     private var saltarMuestras = 0
     private var esperandoAtaque = false
+    /** Muestras que se descartan tras una pulsacion. */
+    private val muestrasAtaque = (Umbral.ATAQUE_MS * fs / 1000L).toInt()
+    /** Nivel suavizado de los ultimos 0.3 s, para reconocer una pulsacion. */
+    private var envolvente = 0.0
+    /** Reloj del detector en segundos, para el piso de ruido. */
+    private var relojS = 0.0
+    /** La cuerda que se venia leyendo en el modo automatico (-1 si ninguna). */
+    private var ultimaCuerda = -1
+    /** El fondo del cuarto aprendido mientras no suena nada. */
+    private val piso = PisoRuido()
 
     var depurar = false
 
@@ -91,6 +118,10 @@ class Detector(
         rmsSuave = 0.0
         saltarMuestras = 0
         esperandoAtaque = false
+        envolvente = 0.0
+        relojS = 0.0
+        ultimaCuerda = -1
+        piso.reiniciar()
     }
 
     /** Entrega muestras nuevas (un salto) y devuelve la lectura de la ventana completa. */
@@ -120,42 +151,68 @@ class Detector(
         var sumaEntrada = 0.0
         for (v in nuevas) sumaEntrada += v.toDouble() * v.toDouble()
         val rmsEntrada = if (nuevas.isNotEmpty()) sqrt(sumaEntrada / nuevas.size) else 0.0
+        val dt = if (nuevas.isEmpty()) 0.0 else nuevas.size.toDouble() / fs
+        relojS += dt
 
-        if (llenado < ventana) return vacio("llenando la ventana", rmsEntrada, ataque = esperandoAtaque)
+        // El nivel de entrada contra el fondo del cuarto: si no lo supera, no
+        // hay nada que analizar. El piso se aprende mientras no suena nada, asi
+        // que el mismo ajuste sirve en un cuarto callado y en uno ruidoso.
+        val nivelDb = PisoRuido.nivelDb(rmsEntrada)
+        val puertaDb = maxOf(PisoRuido.nivelDb(pisoRms), piso.puertaDb() ?: -200.0)
+        val haySonido = nivelDb > puertaDb
 
-        // Descartar el ataque del pulso. Entra una nota nueva cuando el nivel
-        // sube de golpe, o cuando vuelve despues del silencio. Esos primeros
-        // milisegundos no son la cuerda: son el dedo, y el tono que arranca
-        // alto porque la cuerda estirada tiene mas tension. Se tiran las
-        // muestras y la ventana se vuelve a llenar con lo que viene despues.
-        val muestrasAtaque = (Umbral.ATAQUE_MS * fs / 1000L).toInt()
-        val entraNota = rmsEntrada > pisoRms * 4.0 &&
-            (rmsSuave <= pisoRms * 4.0 || rmsEntrada > rmsSuave * 3.0)
-        if (entraNota && saltarMuestras <= 0 && !esperandoAtaque) {
+        // Una pulsacion se reconoce por el salto del nivel sobre la envolvente
+        // de los ultimos 0.3 s, no por un umbral fijo. Asi el ataque se
+        // descarta solo cuando de verdad hubo un pulso: los primeros
+        // milisegundos no son la cuerda, son el dedo y el tono que arranca alto
+        // porque la cuerda estirada tiene mas tension.
+        val pulsacion = haySonido && rmsEntrada > Umbral.PULSACION_VECES * envolvente
+        val k = if (dt > 0.0) 1.0 - kotlin.math.exp(-dt / Umbral.PULSACION_ENVOLVENTE_S) else 1.0
+        envolvente = if (envolvente <= 0.0) rmsEntrada else envolvente + (rmsEntrada - envolvente) * k
+        if (pulsacion && !esperandoAtaque) {
             saltarMuestras = muestrasAtaque
             esperandoAtaque = true
             llenado = 0
             buffer = DoubleArray(ventana)
         }
-        rmsSuave = if (rmsSuave <= 0.0) rmsEntrada else rmsSuave * 0.8 + rmsEntrada * 0.2
+        if (llenado < ventana) return vacio("llenando la ventana", rmsEntrada, ataque = esperandoAtaque, haySonido = haySonido, pulsacion = pulsacion, puertaDb = puertaDb)
         if (saltarMuestras > 0) {
             saltarMuestras -= nuevas.size
-            return vacio("descartando el ataque", rmsEntrada, ataque = true)
+            return vacio("descartando el ataque", rmsEntrada, ataque = true, haySonido = haySonido, pulsacion = pulsacion, puertaDb = puertaDb)
+        }
+        if (!haySonido) {
+            piso.actualizar(nivelDb, false, relojS)
+            return vacio("no hay sonido suficiente", rmsEntrada, ataque = false, haySonido = false, pulsacion = pulsacion, puertaDb = puertaDb)
         }
 
         var sumaFiltrada = 0.0
         for (v in buffer) sumaFiltrada += v * v
         val rms = sqrt(sumaFiltrada / ventana)
         if (rms < pisoRms || rms < rmsEntrada * 0.02) {
-            return vacio("silencio o solo ruido", rmsEntrada, rms)
+            piso.actualizar(nivelDb, false, relojS)
+            return vacio("silencio o solo ruido", rmsEntrada, rms, haySonido = haySonido, pulsacion = pulsacion, puertaDb = puertaDb)
         }
 
         esperandoAtaque = false
-        return analizarVentana(objetivo, rms, rmsEntrada)
+        val a = analizarVentana(objetivo, rms, rmsEntrada)
+        val conNota = a.estado == EstadoLectura.BAJA || a.estado == EstadoLectura.ALTA || a.estado == EstadoLectura.CERCA
+        piso.actualizar(nivelDb, conNota, relojS)
+        return a.copy(haySonido = haySonido, pulsacion = pulsacion, puertaDb = puertaDb)
     }
 
-    private fun vacio(motivo: String, rmsEntrada: Double = 0.0, rms: Double = 0.0, ataque: Boolean = false): Analisis =
-        Analisis(EstadoLectura.SILENCIO, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, rms, rmsEntrada, motivo, ventana, fs, ataque)
+    private fun vacio(
+        motivo: String,
+        rmsEntrada: Double = 0.0,
+        rms: Double = 0.0,
+        ataque: Boolean = false,
+        haySonido: Boolean = false,
+        pulsacion: Boolean = false,
+        puertaDb: Double = 0.0
+    ): Analisis =
+        Analisis(
+            EstadoLectura.SILENCIO, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, rms, rmsEntrada,
+            motivo, ventana, fs, ataque, haySonido = haySonido, puertaDb = puertaDb, pulsacion = pulsacion
+        )
 
     private fun analizarVentana(objetivo: Double, rms: Double, rmsEntrada: Double): Analisis {
         val factor = if (objetivo >= 60.0) 1 else 2
@@ -165,7 +222,12 @@ class Detector(
 
         val techo = if (rangoAmplio) techoAmplio else objetivo * 2.05
         val tauMin = max(2, (fsAnalisis / techo).toInt())
-        val tauMax = min(diezmado.size / 2 - 2, (fsAnalisis / (objetivo * 0.49)).toInt())
+        // El limite por abajo: en el modo automatico se busca solo hasta una
+        // cuarta bajo la cuerda mas grave de la afinacion, como py-tuner
+        // (STRING_BELOW): mas abajo, el submultiplo comun de dos cuerdas que
+        // resuenan juntas pasaria por una nota.
+        val masGrave = if (cuerdas.isNotEmpty()) cuerdas.first() * 0.75 else objetivo * 0.49
+        val tauMax = min(diezmado.size / 2 - 2, (fsAnalisis / masGrave).toInt())
         val correlacion = blanco.size - tauMax - 2
         if (tauMax <= tauMin + 16 || correlacion < 256) {
             return Analisis(EstadoLectura.FUERA, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, rms, rmsEntrada, "ventana insuficiente", ventana, fsAnalisis)
@@ -290,45 +352,55 @@ class Detector(
         val centsYin = Musica.cents(f0Yin, objetivo)
         val acuerdo = abs(centsNsdf - centsYin) <= acuerdoCents
 
-        var f0 = f0Nsdf
-        var motivo = "ok"
-        if (f0Twm > 0.0 && abs(Musica.cents(f0Twm, f0Nsdf)) > 60.0) {
-            f0 = f0Twm
-            motivo = "corregido con los armonicos"
-        }
+        val f0 = f0Nsdf
+        // El desajuste bidireccional (f0Twm) ya no cambia la lectura: se sigue
+        // calculando y se anota en el diagnostico, pero no manda. Su cuenta no
+        // penaliza los lugares de armonico vacios, asi que cualquier
+        // submultiplo de la nota explica sus armonicos igual de bien: al Mi 4 le
+        // daba por buena la mitad de la mitad (el Mi 2). Quien decide la octava
+        // es Octava, que compara con las cuerdas de la afinacion.
+        val motivo = "ok"
 
         if (!acuerdo) {
             return Analisis(EstadoLectura.FUERA, f0, Musica.cents(f0, objetivo), maximo, aperiodicidad, f0Nsdf, f0Yin, f0Twm, rms, rmsEntrada, "los dos metodos no coinciden", ventana, fsAnalisis)
         }
 
-        // Con dos cuerdas a la vez, o con ruido, los parciales que no son de la
-        // nota se llevan buena parte de la energia. Ahi no se opina: ni numero
-        // ni cuerda. Con una sola nota limpia, aunque el mapa sea ambiguo (el
-        // armonico del Re grave en Re abierto), la pureza es alta y se sigue
-        // preguntando cual es.
-        if (purezaArmonica(f0, parciales) < Umbral.PUREZA_MINIMA) {
-            return Analisis(EstadoLectura.FUERA, f0, Musica.cents(f0, objetivo), maximo, aperiodicidad, f0Nsdf, f0Yin, f0Twm, rms, rmsEntrada, "dos cuerdas o ruido", ventana, fsAnalisis)
-        }
+        // La pureza armonica ya no decide: se mide y se guarda para el
+        // diagnostico. Con el umbral puesto, una sola cuerda limpia se
+        // rechazaba, porque una cuerda real no tiene los parciales en los
+        // multiplos exactos de su fundamental y porque el aplanado del espectro
+        // hace que un pico de ruido cuente como parcial.
+        val pureza = purezaArmonica(f0, parciales)
 
-        val cents = Musica.cents(f0, objetivo)
-
-        if (cents > 600.0) {
-            if (abs(cents - 1200.0) < 100.0) {
-                return Analisis(EstadoLectura.OCTAVA_ARRIBA, f0, cents, maximo, aperiodicidad, f0Nsdf, f0Yin, f0Twm, rms, rmsEntrada, "como una octava arriba", ventana, fsAnalisis)
+        // La octava se corrige, no se anuncia: la lectura se compara con la
+        // cuerda en la que cae (modo automatico) o se pliega a la octava del
+        // objetivo (modo Sonidos). Una lectura que no cae en ninguna cuerda de
+        // la afinacion no se inventa: se descarta.
+        val f0Final: Double
+        val cents: Double
+        var indiceCuerda = -1
+        if (cuerdas.isNotEmpty()) {
+            val encaje = Octava.contraCuerdas(f0, cuerdas, ultimaCuerda)
+            if (encaje == null) {
+                return Analisis(
+                    EstadoLectura.FUERA, f0, 0.0, maximo, aperiodicidad, f0Nsdf, f0Yin, f0Twm, rms, rmsEntrada,
+                    "no cae en ninguna cuerda de la afinacion", ventana, fsAnalisis, pureza = pureza
+                )
             }
-            return Analisis(EstadoLectura.FUERA, f0, cents, maximo, aperiodicidad, f0Nsdf, f0Yin, f0Twm, rms, rmsEntrada, "muy lejos del objetivo", ventana, fsAnalisis)
-        }
-        if (cents < -600.0) {
-            if (abs(cents + 1200.0) < 100.0) {
-                return Analisis(EstadoLectura.OCTAVA_ABAJO, f0, cents, maximo, aperiodicidad, f0Nsdf, f0Yin, f0Twm, rms, rmsEntrada, "como una octava abajo", ventana, fsAnalisis)
-            }
-            return Analisis(EstadoLectura.FUERA, f0, cents, maximo, aperiodicidad, f0Nsdf, f0Yin, f0Twm, rms, rmsEntrada, "muy lejos del objetivo", ventana, fsAnalisis)
+            f0Final = encaje.frecuencia
+            indiceCuerda = encaje.indice
+            cents = encaje.cents
+            ultimaCuerda = indiceCuerda
+        } else {
+            f0Final = Octava.contraObjetivo(f0, objetivo)
+            cents = Musica.cents(f0Final, objetivo)
+            ultimaCuerda = -1
         }
 
-        val zumbido = abs(Musica.cents(f0, 50.0)) < 45.0 || abs(Musica.cents(f0, 60.0)) < 45.0
+        val zumbido = abs(Musica.cents(f0Final, 50.0)) < 45.0 || abs(Musica.cents(f0Final, 60.0)) < 45.0
         val objetivoLejos = abs(Musica.cents(objetivo, 50.0)) > 100.0 && abs(Musica.cents(objetivo, 60.0)) > 100.0
         if (zumbido && objetivoLejos) {
-            return Analisis(EstadoLectura.SILENCIO, f0, cents, maximo, aperiodicidad, f0Nsdf, f0Yin, f0Twm, rms, rmsEntrada, "zumbido de la red", ventana, fsAnalisis)
+            return Analisis(EstadoLectura.SILENCIO, f0Final, cents, maximo, aperiodicidad, f0Nsdf, f0Yin, f0Twm, rms, rmsEntrada, "zumbido de la red", ventana, fsAnalisis, pureza = pureza, indiceCuerda = indiceCuerda)
         }
 
         // Clasificacion gruesa: quien decide si esta afinada es Estabilidad,
@@ -339,7 +411,7 @@ class Detector(
             cents > 5.0 -> EstadoLectura.ALTA
             else -> EstadoLectura.CERCA
         }
-        return Analisis(estado, f0, cents, maximo, aperiodicidad, f0Nsdf, f0Yin, f0Twm, rms, rmsEntrada, motivo, ventana, fsAnalisis)
+        return Analisis(estado, f0Final, cents, maximo, aperiodicidad, f0Nsdf, f0Yin, f0Twm, rms, rmsEntrada, motivo, ventana, fsAnalisis, pureza = pureza, indiceCuerda = indiceCuerda)
     }
 
     /**
