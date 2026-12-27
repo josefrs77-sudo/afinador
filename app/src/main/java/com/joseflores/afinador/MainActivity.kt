@@ -199,9 +199,13 @@ class MainActivity : ComponentActivity() {
 
         // El audio de otro (la voz del lector de pantalla) tambien entra al
         // microfono: mientras suena, la app no decide nada.
+        // Mientras dura la voz del lector, la app no decide; con un tope de
+        // AudioAjeno.TOPE_MS, porque Android no deja preguntar si ese
+        // reproductor sigue sonando y un lector puede dejar el suyo en la lista.
         audioAjeno = AudioAjeno(this) { sonando ->
             audioAjenoHastaMs =
-                if (sonando) Long.MAX_VALUE else System.currentTimeMillis() + Umbral.COLA_SORDERA_MS
+                if (sonando) System.currentTimeMillis() + AudioAjeno.TOPE_MS
+                else System.currentTimeMillis() + Umbral.COLA_SORDERA_MS
         }
 
         setContent {

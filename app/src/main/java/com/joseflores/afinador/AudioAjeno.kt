@@ -21,6 +21,13 @@ import android.os.Looper
  * Si un lector no marca su audio con ese uso, esto no lo ve; por eso el resto
  * del afinador tampoco depende de esto: los avisos esperan a que la condicion
  * dure, y una frase corta no alcanza a cambiar la pantalla.
+ *
+ * En Android 36 la unica consulta publica es el uso del reproductor
+ * (getAudioAttributes); si el reproductor sigue activo o en pausa
+ * (isActive/getPlayerState) no es API publica, asi que aqui se mira solo el uso
+ * y la app pone un tope de tiempo por su cuenta: si un lector deja su
+ * reproductor en la lista aunque no hable, la app vuelve a medir a los
+ * TOPE_MS en vez de quedarse sorda para siempre.
  */
 class AudioAjeno(contexto: Context, private val alCambiar: (Boolean) -> Unit) {
 
@@ -60,11 +67,14 @@ class AudioAjeno(contexto: Context, private val alCambiar: (Boolean) -> Unit) {
     }
 
     companion object {
+        /** Tope de sordera mientras el lector habla, para no quedarse sorda para siempre. */
+        const val TOPE_MS = 10_000L
+
         /** Si alguna de esas reproducciones es audio de accesibilidad o de un asistente. */
         fun hayVozDeOtro(configuraciones: List<AudioPlaybackConfiguration>): Boolean = configuraciones.any { c ->
             try {
                 val uso = c.audioAttributes.usage
-                c.isActive && (uso == AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY || uso == AudioAttributes.USAGE_ASSISTANT)
+                uso == AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY || uso == AudioAttributes.USAGE_ASSISTANT
             } catch (e: Exception) {
                 false
             }

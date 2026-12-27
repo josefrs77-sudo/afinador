@@ -396,6 +396,17 @@ Lo honesto: si un lector no marca su audio con ese uso, esto no lo ve. Por eso
 el resto del afinador no depende solo de esto, sino también de la persistencia
 de 16.2.
 
+**Límite de la API y tope de tiempo.** En Android 36 la única consulta pública
+de una reproducción es su uso (`getAudioAttributes()`); si el reproductor sigue
+activo o en pausa (`isActive()`, `getPlayerState()`) no es API pública y el
+compilador la rechaza. Por eso se mira solo el uso, y para que un lector que
+deje su reproductor en la lista no deje la app sorda para siempre, la sordera
+por voz ajena tiene un tope: `AudioAjeno.TOPE_MS` (10 s). Pasado ese tope la app
+vuelve a medir aunque la lista siga igual.
+https://developer.android.com/reference/android/media/AudioPlaybackConfiguration
+El tope de 10 s es decisión de esta app: cubre una frase larga del lector y, si
+el reproductor se queda pegado en la lista, la app se recupera sola.
+
 ### 16.5 "Señal baja" solo si dura, y "no te oigo" cuando no hay nada
 
 **Qué pasaba.** El mensaje "señal baja" salía con solo ruido de cuarto, cuando
