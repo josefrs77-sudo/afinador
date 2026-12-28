@@ -146,23 +146,35 @@ object Musica {
     /**
      * Cuantos periodos de la nota tiene que abarcar la ventana de analisis.
      *
-     * Dieciseis, que es lo que usa py-tuner (su ajuste periods vale 16 por
-     * defecto) y lo que hace que una sola lectura ya sea precisa: con siete
-     * periodos el error mediano es de menos de medio cent, pero la dispersion
-     * entre lecturas es de varios cents, y de ahi sale la sensacion de que la
-     * aguja tiembla. TuneLit pide cuatro periodos como minimo absoluto; con
-     * dieciseis vamos por encima de ese minimo y de lo que pide el otro.
+     * Eran dieciseis para todo, que es lo que usa py-tuner por defecto, y con la
+     * guitarra salia una ventana de 16384 muestras: 341 ms antes de la primera
+     * lectura, que es lo que se siente como "tarda". Con ocho periodos el error
+     * mediano sigue por debajo de medio cent (con siete ya lo esta; TuneLit pide
+     * cuatro como minimo absoluto) y la ventana de la guitarra baja a la mitad.
+     * Al bajo se le dan diez: el mismo margen sobre el minimo, y el Si 0 queda
+     * en 16384 (341 ms) en vez de 32768.
+     *
+     * La dispersion entre lecturas crece al bajar periodos; la mediana de cinco
+     * de Estabilidad es lo que la contiene.
      */
-    const val PERIODOS_VENTANA = 16.0
+    const val PERIODOS_GUITARRA = 8.0
+    const val PERIODOS_BAJO = 10.0
+
+    /** De aqui para abajo se considera cuerda grave de bajo: Mi 1 son 41,2 Hz. */
+    const val CORTE_BAJO_HZ = 60.0
+
+    /** Los periodos que se le piden a esta nota. */
+    fun periodos(objetivo: Double): Double =
+        if (objetivo >= CORTE_BAJO_HZ) PERIODOS_GUITARRA else PERIODOS_BAJO
 
     /**
-     * Ventana de analisis: la mas chica que contiene PERIODOS_VENTANA periodos
-     * de la nota mas grave que se va a medir, redondeada a potencia de dos para
-     * poder usar la FFT. El tope de 32768 muestras son 683 ms a 48 kHz: la
-     * cuerda mas grave del bajo (Si 0) entra justo con sus dieciseis periodos.
+     * Ventana de analisis: la mas chica que contiene los periodos de la nota,
+     * redondeada a potencia de dos para poder usar la FFT. Con la cuenta nueva:
+     * Mi 2 de guitarra 8192 (171 ms), La 2 y Re 3 4096 (85 ms), Sol 3 y arriba
+     * 2048 (43 ms), Mi 1 y Si 0 del bajo 16384 (341 ms).
      */
     fun ventana(objetivo: Double, fs: Int = 48000): Int {
-        val minimo = (PERIODOS_VENTANA * fs / objetivo).toInt()
+        val minimo = (periodos(objetivo) * fs / objetivo).toInt()
         var n = 2048
         while (n < minimo && n < 32768) n *= 2
         return n

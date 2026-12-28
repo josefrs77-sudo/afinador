@@ -26,9 +26,19 @@ enum class FuenteAudio(val nombre: String) {
 enum class Fuente { SIN_PROCESAR, VOZ, MICROFONO }
 
 /**
- * Que fuentes se prueban, en orden, segun el ajuste. Es una funcion aparte de
- * la captura para poder probarla sin telefono.
+ * Que fuentes se prueban, en orden, segun el ajuste y lo que declara el telefono.
+ *
+ * La fuente sin procesar solo se pide si el telefono dice que la tiene
+ * (AudioManager.PROPERTY_SUPPORT_AUDIO_SOURCE_UNPROCESSED). Si dice que no, no
+ * se pide: el constructor de AudioRecord la acepta igual y devuelve una entrada
+ * con el nivel por los suelos, y eso se ve como "no te oigo". Con
+ * soportaSinProcesar en null (el telefono no lo dice) se mantiene el orden de
+ * siempre.
+ *
+ * Es una funcion aparte de la captura para poder probarla sin telefono.
  */
-fun candidatasFuente(alternativa: Boolean): List<Fuente> =
-    if (alternativa) listOf(Fuente.VOZ, Fuente.MICROFONO)
-    else listOf(Fuente.SIN_PROCESAR, Fuente.VOZ, Fuente.MICROFONO)
+fun candidatasFuente(alternativa: Boolean, soportaSinProcesar: Boolean? = null): List<Fuente> = when {
+    alternativa -> listOf(Fuente.VOZ, Fuente.MICROFONO)
+    soportaSinProcesar == false -> listOf(Fuente.VOZ, Fuente.MICROFONO)
+    else -> listOf(Fuente.SIN_PROCESAR, Fuente.VOZ, Fuente.MICROFONO)
+}

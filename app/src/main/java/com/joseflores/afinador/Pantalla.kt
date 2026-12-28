@@ -101,6 +101,7 @@ fun Pantalla(
     onCopiar: () -> Unit,
     onPedirPermiso: () -> Unit,
     onProbarFuentes: () -> Unit,
+    onBorrarRegistro: () -> Unit,
     onIrA: (Ventana) -> Unit,
     onIrAPestana: (Pestana) -> Unit,
     onAlternarChasquidos: () -> Unit,
@@ -146,6 +147,15 @@ fun Pantalla(
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     Text(estado.textoDialogo, fontSize = 18.sp)
+                    if (estado.dialogo == Dialogo.DIAGNOSTICO || estado.dialogo == Dialogo.COMO_ME_OYE) {
+                        Spacer(Modifier.height(12.dp))
+                        TextButton(
+                            onClick = onBorrarRegistro,
+                            modifier = Modifier.semantics {
+                                contentDescription = "Borrar el registro y empezar de cero"
+                            }
+                        ) { Text("Borrar el registro", fontSize = 18.sp) }
+                    }
                 }
             },
             confirmButton = {
@@ -658,12 +668,14 @@ private fun PantallaAutomatico(
         }
 
         if (estado.notaAuto.isNotEmpty()) {
+            // Sin region viva a proposito: esta nota cambia a menudo y la voz ya
+            // la dice. Una region viva aqui hace que el lector hable, la app
+            // oiga al lector y se calle sola (el bucle del 28 de diciembre).
             Text(
                 text = if (estado.autoSegura) "Creo que es " + estado.notaAuto else "No reconozco la cuerda. Es " + estado.notaAuto + "?",
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.semantics {
-                    liveRegion = LiveRegionMode.Polite
                     contentDescription = if (estado.autoSegura) "Creo que es " + estado.notaAuto else "No reconozco la cuerda"
                 }
             )

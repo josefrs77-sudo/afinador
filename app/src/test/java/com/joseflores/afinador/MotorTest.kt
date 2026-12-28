@@ -81,11 +81,13 @@ class MotorTest {
      * tirar el ataque del pulso y volver a llenarla: la primera lectura sale
      * despues de eso, no antes.
      */
-    private fun largo(objetivo: Double): Int {
-        val ventana = Musica.ventana(objetivo, fs)
-        val ataque = (Umbral.ATAQUE_MS * fs / 1000L).toInt()
-        return 2 * ventana + ataque + 16 * Musica.salto(ventana)
-    }
+    /**
+     * Largo de la senal de prueba: 900 ms, que da para el ataque y para que la
+     * estabilidad se asiente sin depender del tamano de la ventana. Antes se
+     * calculaba con la ventana, y al acortarla la senal se quedaba sin cola
+     * para llegar a "afinada".
+     */
+    private fun largo(objetivo: Double): Int = (0.9 * fs).toInt()
 
     /** Alimenta saltos como en la app y devuelve la ultima lectura. */
     private fun medir(senal: FloatArray, objetivo: Double): Analisis {
@@ -1124,7 +1126,13 @@ class MotorTest {
     fun elAvisoDeSilencioEsperaYNoConfundeRuidoConSenalBaja() {
         val soloRuido = medir(ruido(largo(110.0), 0.0004), 110.0)
         assertEquals("no es señal baja", AvisoDeSilencio.NO_TE_OIGO, AvisoDeSilencio.texto(soloRuido.motivo, soloRuido.haySonido))
-        val muchoRuido = medir(ruido(largo(110.0), 0.02), 110.0)
+        // Un cuarto que primero esta callado y luego se llena de ruido: el fondo
+        // se aprende con la parte callada y la parte ruidosa queda por encima de
+        // la compuerta. Con ruido parejo todo el rato el fondo se lo come, y eso
+        // no es "señal baja", es que no hay nada que medir.
+        val n = largo(110.0)
+        val cuartoQueSeLlena = ruido(n / 2, 0.0004) + ruido(n - n / 2, 0.05, semilla = 7)
+        val muchoRuido = medir(cuartoQueSeLlena, 110.0)
         assertTrue("hay sonido", muchoRuido.haySonido)
         assertEquals("y es señal baja", AvisoDeSilencio.SENAL_BAJA, AvisoDeSilencio.texto(muchoRuido.motivo, muchoRuido.haySonido))
         val aviso = AvisoDeSilencio()
@@ -1163,5 +1171,272 @@ class MotorTest {
         }
         assertTrue("la pulsacion tiene su ataque", ataques > 0)
         assertEquals("y no se vuelve a disparar a media nota", 0, ataquesDespuesDeLeer)
+    }
+
+    @Test
+    fun laFuenteSinProcesarSoloSePideSiElTelefonoLaTiene() {
+        // El A55 declara que no la tiene y aun asi se le pedia: el constructor de
+        // AudioRecord la acepta y devuelve una entrada con el nivel por los
+        // suelos. Con la propiedad en "false" se empieza por la de voz.
+        assertEquals(
+            listOf(Fuente.VOZ, Fuente.MICROFONO),
+            candidatasFuente(alternativa = false, soportaSinProcesar = false)
+        )
+        assertEquals(
+            listOf(Fuente.SIN_PROCESAR, Fuente.VOZ, Fuente.MICROFONO),
+            candidatasFuente(alternativa = false, soportaSinProcesar = true)
+        )
+        assertEquals(
+            "si el telefono no lo dice, se mantiene el orden de siempre",
+            listOf(Fuente.SIN_PROCESAR, Fuente.VOZ, Fuente.MICROFONO),
+            candidatasFuente(alternativa = false, soportaSinProcesar = null)
+        )
+        assertEquals(
+            "la alternativa se salta la sin procesar pase lo que pase",
+            listOf(Fuente.VOZ, Fuente.MICROFONO),
+            candidatasFuente(alternativa = true, soportaSinProcesar = true)
+        )
+    }
+
+    @Test
+    fun elAnalisisNoSeDetieneMientrasHablaElLector() {
+        // El lector de pantalla hablando no puede apagar el analisis: solo la
+        // voz. Antes habia una sola sordera y el lector dejaba la app sorda 10 s
+        // cada vez, que es lo que se sentia como "los avisos no suenan".
+        val ahora = 10_000L
+        val lectorHablando = ahora + 2_500L
+        assertTrue(
+            "se sigue analizando aunque el lector hable",
+            Sorderas.puedeAnalizar(ahora, sorderaPropiaHastaMs = 0L)
+        )
+        assertFalse(
+            "la voz espera a que el lector calle",
+            Sorderas.puedeHablar(ahora, sorderaPropiaHastaMs = 0L, lectorHastaMs = lectorHablando)
+        )
+        assertFalse(
+            "y tambien espera a que la app misma calle",
+            Sorderas.puedeHablar(ahora, sorderaPropiaHastaMs = ahora + 500L, lectorHastaMs = 0L)
+        )
+        assertTrue(
+            "en cuanto el lector calla, la voz vuelve sin plazo",
+            Sorderas.puedeHablar(lectorHablando, sorderaPropiaHastaMs = 0L, lectorHastaMs = lectorHablando)
+        )
+        assertEquals("el tope del lector es la red de seguridad", 3000L, Sorderas.TOPE_LECTOR_MS)
+
+        assertFalse(
+            "el eco de la propia app no arma la ventana del lector",
+            Sorderas.armarLector(sonandoOtro = true, appHablando = true)
+        )
+        assertTrue(
+            "el audio de otro, con la app callada, si la arma",
+            Sorderas.armarLector(sonandoOtro = true, appHablando = false)
+        )
+        assertFalse(
+            "si no hay audio de otro, no se arma",
+            Sorderas.armarLector(sonandoOtro = false, appHablando = false)
+        )
+
+        val pendiente = Sorderas.Pendiente()
+        assertFalse("al principio no hay nada pendiente", pendiente.hay())
+        pendiente.guardar("Esta baja")
+        pendiente.guardar("Afinada")
+        assertTrue(pendiente.hay())
+        assertEquals("se dice lo ultimo, no la cola entera", "Afinada", pendiente.tomar())
+        assertFalse("y no se dice dos veces", pendiente.hay())
+        assertTrue("tomar sin nada devuelve null", pendiente.tomar() == null)
+    }
+
+    @Test
+    fun laVentanaEsLaQuePideCadaNota() {
+        // Ocho periodos para la guitarra y diez para el bajo: la ventana baja a
+        // la mitad y el primer dato llega antes. Cada ventana tiene que contener
+        // al menos los periodos que se le piden a esa nota.
+        val esperadas = listOf(
+            40 to 8192,   // Mi 2, 82,4 Hz
+            45 to 4096,   // La 2
+            50 to 4096,   // Re 3
+            55 to 2048,   // Sol 3
+            59 to 2048,   // Si 3
+            64 to 2048,   // Mi 4
+            28 to 16384,  // Mi 1 de bajo
+            23 to 16384   // Si 0 de bajo
+        )
+        for ((midi, esperada) in esperadas) {
+            val f = Musica.frecuencia(midi)
+            assertEquals("ventana de la nota $midi", esperada, Musica.ventana(f))
+            val periodos = esperada * f / fs
+            assertTrue(
+                "la ventana de la nota $midi tiene que abarcar sus periodos",
+                periodos >= Musica.periodos(f)
+            )
+        }
+        assertEquals("la guitarra pide ocho", 8.0, Musica.periodos(Musica.frecuencia(40)), 0.001)
+        assertEquals("el bajo pide diez", 10.0, Musica.periodos(Musica.frecuencia(28)), 0.001)
+        assertEquals("el salto de la ventana nueva", 1024, Musica.salto(8192))
+        assertEquals("y el del bajo", 2048, Musica.salto(16384))
+    }
+
+    @Test
+    fun elRegistroGuardaLosUltimosCambios() {
+        // Doce, no mas: Jose lo revisa despues, y una lista sin fin no se lee.
+        val registro = RegistroAvisos()
+        for (i in 1..15) {
+            registro.anotar(Entrada(i.toLong(), "cambio " + i))
+        }
+        assertEquals("solo caben doce", 12, registro.ultimas().size)
+        assertEquals("y son los ultimos", "cambio 15", registro.ultimo()!!.titulo)
+        assertEquals("el primero que queda es el cuarto", "cambio 4", registro.ultimas().first().titulo)
+        registro.limpiar()
+        assertTrue("se puede vaciar", registro.ultimo() == null)
+    }
+
+    @Test
+    fun elMotivoDelSilencioEsElPrimeroQueCorto() {
+        // El orden importa: si cortaron dos cosas, la que explica el silencio es
+        // la primera que la app miro.
+        assertEquals(
+            MotivoSinSonido.SORDERA_APP,
+            RegistroAvisos.motivo(sorderaApp = true, cascada = true, cambio = false)
+        )
+        assertEquals(
+            MotivoSinSonido.SORDERA_LECTOR,
+            RegistroAvisos.motivo(sorderaLector = true, demasiadoSeguido = true)
+        )
+        assertEquals(
+            MotivoSinSonido.AVISOS_APAGADOS,
+            RegistroAvisos.motivo(avisosApagados = true, cambio = false)
+        )
+        assertEquals(MotivoSinSonido.CASCADA, RegistroAvisos.motivo(cascada = true))
+        assertEquals(MotivoSinSonido.ANTICASCADA, RegistroAvisos.motivo(demasiadoSeguido = true))
+        assertEquals(MotivoSinSonido.NO_CAMBIO, RegistroAvisos.motivo(cambio = false))
+        assertEquals(
+            MotivoSinSonido.SIN_SONIDO_PROPIO,
+            RegistroAvisos.motivo(tieneSonidoPropio = false)
+        )
+        assertEquals(MotivoSinSonido.SIN_AUDIOTRACK, RegistroAvisos.motivo(audioTrackOk = false))
+        assertTrue("si sono, no hay motivo", RegistroAvisos.motivo() == null)
+    }
+
+    @Test
+    fun elResumenYLaLineaSeLeenDeCorrido() {
+        val hora = 1_000_000L
+        val cuando = RegistroAvisos.hora(hora)
+        val sinSonido = Entrada(
+            hora, "Casi",
+            pantalla = "Casi", voz = null, sonido = null,
+            motivo = MotivoSinSonido.NO_CAMBIO
+        )
+        val resumen = RegistroAvisos.resumen(sinSonido)
+        assertTrue("dice el aviso", resumen.contains("Casi"))
+        assertTrue("dice la hora", resumen.contains(cuando))
+        assertTrue("dice que no sono", resumen.contains("Sonó: no"))
+        assertTrue("dice el motivo", resumen.contains("no cambió el estado"))
+
+        val linea = RegistroAvisos.linea(sinSonido)
+        assertTrue("dice lo que se pinto", linea.contains("pantalla: Casi"))
+        assertTrue("dice que no sono y por que", linea.contains("no sonó: no cambió el estado"))
+
+        val sono = Entrada(
+            hora, "Baja",
+            pantalla = "Esta baja", voz = "Sube cinco", sonido = "subir", motivo = null
+        )
+        val lineaSonada = RegistroAvisos.linea(sono)
+        assertTrue("dice la voz", lineaSonada.contains("voz: Sube cinco"))
+        assertTrue("dice que sono y cual", lineaSonada.contains("sonó: subir"))
+        assertTrue("sin motivo cuando sono", !lineaSonada.contains("no sonó"))
+
+        val ventana = Entrada(hora, "Ventana del lector armada", nota = "la armó: accesibilidad · duró 850 ms")
+        val lineaVentana = RegistroAvisos.linea(ventana)
+        assertTrue("dice quien la armo", lineaVentana.contains("accesibilidad"))
+        assertTrue("y cuanto duro", lineaVentana.contains("850 ms"))
+
+        val dos = RegistroAvisos.listado(listOf(sinSonido, sono))
+        assertEquals("una linea por entrada", 2, dos.split("\n").size)
+        assertTrue("el resumen vacio no inventa", RegistroAvisos.resumen(null).contains("ninguno"))
+    }
+
+    @Test
+    fun laGuardiaDeLaDerivaSoloInformaYNoCongela() {
+        // El congelamiento se quito: con el nivel 12 dB abajo, el aviso cambia
+        // igual, y solo queda la marca de "cuerda que se muere".
+        val a2 = Musica.frecuencia(45)
+        val e = Estabilidad(Musica.bandaEntra(a2), Musica.bandaSale(a2), Musica.sostenidoMs(a2))
+        assertEquals(Aviso.BAJA, e.actualizar(lecturaConNivel(-5.0, a2, 0.2), 1000))
+        assertEquals(Aviso.BAJA, e.actualizar(lecturaConNivel(-5.0, a2, 0.2), 1100))
+        assertEquals("la mediana de tres sigue en baja", Aviso.BAJA, e.actualizar(lecturaConNivel(5.0, a2, 0.05), 1200))
+        assertTrue("en esa lectura queda anotada la deriva", e.ultimaDeriva)
+        assertEquals("con cuatro ya manda la nueva", Aviso.ALTA, e.actualizar(lecturaConNivel(5.0, a2, 0.05), 1300))
+        assertEquals("y sigue cambiando", Aviso.ALTA, e.actualizar(lecturaConNivel(5.0, a2, 0.05), 1400))
+        val sano = Estabilidad(Musica.bandaEntra(a2), Musica.bandaSale(a2), Musica.sostenidoMs(a2))
+        sano.actualizar(lecturaConNivel(-5.0, a2, 0.2), 1000)
+        sano.actualizar(lecturaConNivel(-5.0, a2, 0.2), 1100)
+        assertFalse("sin caida no hay deriva", sano.ultimaDeriva)
+    }
+
+    private fun lecturaConNivel(
+        cents: Double,
+        objetivo: Double,
+        rmsEntrada: Double,
+        pulsacion: Boolean = false
+    ): Analisis {
+        val estado = when {
+            cents < -Musica.bandaEntra(objetivo) -> EstadoLectura.BAJA
+            cents > Musica.bandaEntra(objetivo) -> EstadoLectura.ALTA
+            else -> EstadoLectura.CERCA
+        }
+        return Analisis(
+            estado, objetivo, cents, 1.0, 0.0, objetivo, objetivo, objetivo,
+            0.2, rmsEntrada, "ok", 4096, 48000, pulsacion = pulsacion
+        )
+    }
+
+    @Test
+    fun lasSeisCuerdasSiempreSonSeis() {
+        // Siempre las seis, aunque no se hayan tocado: asi se distingue "no la
+        // toque" de "la toque y no paso nada".
+        val s = SeisCuerdas()
+        val seis = s.todas(Afinaciones.guitarra, Escucha.AL_AIR)
+        assertEquals("son seis", 6, seis.size)
+        assertTrue("todas sin tocar", seis.all { it.medidaHz == null })
+        assertTrue("y lo dicen", SeisCuerdas.linea(seis[0]).contains("sin tocar"))
+        assertEquals("la primera es la sexta cuerda", 6, seis[0].numero)
+        assertEquals("Mi 2", seis[0].nota)
+        assertEquals("con su frecuencia", 82.41, seis[0].deberiaHz, 0.05)
+        assertEquals("y la ultima es la prima", 1, seis[5].numero)
+    }
+
+    @Test
+    fun unaCuerdaTocadaCuentaLoQuePaso() {
+        val s = SeisCuerdas()
+        s.actualizar(
+            DatoCuerda(
+                2, "Si 3", 246.94,
+                medidaHz = 245.0, cents = -13.6, estado = "Baja",
+                sono = "subir", horaMs = 1_000_000L
+            )
+        )
+        val linea = SeisCuerdas.linea(s.de(2)!!)
+        assertTrue("dice cual es", linea.contains("Cuerda 2, Si 3"))
+        assertTrue("dice cuanto deberia", linea.contains("debería 246.9 Hz"))
+        assertTrue("dice lo medido", linea.contains("medida 245.0 Hz"))
+        assertTrue("dice los cents", linea.contains("-14 cents"))
+        assertTrue("dice el estado", linea.contains("Baja"))
+        assertTrue("dice que sono", linea.contains("sonó subir"))
+        assertTrue("y la hora", linea.contains(RegistroAvisos.hora(1_000_000L)))
+        assertFalse("sin motivo cuando sono", linea.contains("no sonó"))
+        s.reiniciar()
+        assertTrue("tras reiniciar no queda nada", s.de(2) == null)
+    }
+
+    @Test
+    fun laCuerdaQueLaAppCreyoQuedaAnotada() {
+        val d = DatoCuerda(
+            4, "Re 3", 146.83,
+            medidaHz = 196.0, cents = 500.0, estado = "Alta",
+            sono = null, motivo = MotivoSinSonido.NO_CAMBIO, horaMs = 1000L, creyo = "Sol 3"
+        )
+        val linea = SeisCuerdas.linea(d)
+        assertTrue("dice cual creyo la app", linea.contains("la app creyó Sol 3"))
+        assertTrue("y por que no sono", linea.contains("no sonó: no cambió el estado"))
     }
 }

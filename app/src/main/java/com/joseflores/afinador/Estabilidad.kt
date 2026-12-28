@@ -29,12 +29,34 @@ class Estabilidad(
     private var desdeCerca = 0L
     private var ultimaValida = 0L
 
+    /** Nivel (dBFS) de la lectura con la que se puso el aviso que hay ahora. */
+    private var nivelDelAviso = 0.0
+
+    /**
+     * Si la ultima lectura venia de una cuerda que se muere: nivel muy por
+     * debajo del que puso el aviso y pegado a la compuerta.
+     *
+     * Es solo informacion, para el registro del diagnostico. NO bloquea nada:
+     * una regla que puede callar la guia es peor que la deriva que evita, y la
+     * deriva ya la contienen la mediana de cinco y la histeresis.
+     */
+    var ultimaDeriva: Boolean = false
+        private set
+
     fun reiniciar() {
         historial.clear()
         estado = Aviso.SILENCIO
         desdeCerca = 0L
         desdeInestableMs = 0L
         ultimaValida = 0L
+        nivelDelAviso = 0.0
+    }
+
+    /** Deja el aviso en NUEVO y se acuerda del nivel que lo puso. */
+    private fun fijar(nuevo: Aviso, nivelDb: Double): Aviso {
+        estado = nuevo
+        if (!nivelDb.isNaN()) nivelDelAviso = nivelDb
+        return nuevo
     }
 
     fun actualizar(a: Analisis, ahoraMs: Long): Aviso {
@@ -64,18 +86,24 @@ class Estabilidad(
             return Aviso.AFINADA
         }
 
+        // La cuerda se esta muriendo: el nivel cae y los cents se van solos. Con
+        // mas de CAIDA_DB por debajo del nivel que puso el aviso actual, no se
+        // cambia de aviso hasta que llegue una pulsacion nueva. Si no, la app
+        // persigue una deriva que no es de la clavija.
+        val nivelDb = if (a.rmsEntrada > 0.0) PisoRuido.nivelDb(a.rmsEntrada) else Double.NaN
+        val cercaDeLaPuerta = nivelDb - a.puertaDb < Umbral.CAIDA_CERCA_DB
+        ultimaDeriva = !nivelDb.isNaN() && estado != Aviso.SILENCIO && cercaDeLaPuerta &&
+            nivelDb < nivelDelAviso - Umbral.CAIDA_DB
+
         if (abs(cents) <= bandaEntra) {
             if (desdeCerca == 0L) desdeCerca = ahoraMs
             if (ahoraMs - desdeCerca >= sostenidoMs) {
-                estado = Aviso.AFINADA
-                return estado
+                return fijar(Aviso.AFINADA, nivelDb)
             }
-            estado = Aviso.NINGUNO
-            return estado
+            return fijar(Aviso.NINGUNO, nivelDb)
         }
 
         desdeCerca = 0L
-        estado = if (cents < 0.0) Aviso.BAJA else Aviso.ALTA
-        return estado
+        return fijar(if (cents < 0.0) Aviso.BAJA else Aviso.ALTA, nivelDb)
     }
 }

@@ -80,6 +80,8 @@ class MainActivity : ComponentActivity() {
     /** Lo que dio la sonda de fuentes, si se corrio. */
     private var sondas: List<SondaDeFuentes.Medida> = emptyList()
     private var sondaCorriendo = false
+    /** El piso del cuarto de la ultima lectura, para la pantalla "Como me oye". */
+    private var ultimoPisoDb: Double? = null
     /** La ultima lectura del detector, para la pantalla "Como me oye". */
     @Volatile private var ultimoAnalisis: Analisis? = null
     /** Cuando hubo lectura valida, para contar las de los ultimos 10 s. */
@@ -104,7 +106,24 @@ class MainActivity : ComponentActivity() {
     private val avisoSilencio = AvisoDeSilencio()
     /** El audio de otro que suena por el altavoz, como la voz del lector de pantalla. */
     private var audioAjeno: AudioAjeno? = null
-    @Volatile private var audioAjenoHastaMs = 0L
+    /**
+     * Sordera por el lector de pantalla. NO apaga el analisis: solo la voz.
+     * Se rearma con cada aviso de que otra app esta hablando y caduca sola a los
+     * Sorderas.TOPE_LECTOR_MS como red de seguridad.
+     */
+    @Volatile private var lectorHastaMs = 0L
+    /** Lo que la voz no pudo decir porque el lector estaba hablando. */
+    private val vozPendiente = Sorderas.Pendiente()
+    /** Veces que aparecio audio de accesibilidad mientras hablaba la propia app. */
+    private var audioAjenoMientrasHablaba = 0
+    /** Los ultimos cambios, para poder revisar despues por que no sono. */
+    private val registro = RegistroAvisos()
+    /** Lo ultimo que paso en cada cuerda, para la seccion "Las seis cuerdas". */
+    private val seisCuerdas = SeisCuerdas()
+    /** Cuando se armo la ventana del lector, para anotar cuanto duro. */
+    private var lectorArmadoMs = 0L
+    /** La hora del ultimo cambio de mensaje en pantalla. */
+    @Volatile private var ultimoCambioDeEstadoMs = 0L
 
     private val pedirPermiso = registerForActivityResult(ActivityResultContracts.RequestPermission()) { concedido ->
         if (concedido) {
@@ -168,6 +187,7 @@ class MainActivity : ComponentActivity() {
         try { tts?.stop() } catch (e: Exception) { }
         vigilanteVoz.termino()
         reloj.removeCallbacks(tareaVigilante)
+        vozPendiente.limpiar()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -229,14 +249,58 @@ class MainActivity : ComponentActivity() {
         }
 
         // El audio de otro (la voz del lector de pantalla) tambien entra al
-        // microfono: mientras suena, la app no decide nada.
-        // Mientras dura la voz del lector, la app no decide; con un tope de
-        // AudioAjeno.TOPE_MS, porque Android no deja preguntar si ese
-        // reproductor sigue sonando y un lector puede dejar el suyo en la lista.
+        // microfono, pero ya NO para el analisis: la app sigue midiendo y
+        // pintando. Lo unico que se calla es su voz, y vuelve en cuanto el
+        // lector calla. El tope de Sorderas.TOPE_LECTOR_MS es solo la red de
+        // seguridad, porque Android no deja preguntar si ese reproductor sigue
+        // sonando y un lector puede dejar el suyo en la lista.
         audioAjeno = AudioAjeno(this) { sonando ->
-            audioAjenoHastaMs =
-                if (sonando) System.currentTimeMillis() + AudioAjeno.TOPE_MS
-                else System.currentTimeMillis() + Umbral.COLA_SORDERA_MS
+            val ahora = System.currentTimeMillis()
+            // La voz de la app tambien puede llegar marcada como audio de
+            // accesibilidad: si el que suena es el propio afinador, no se arma
+            // la ventana del lector. Se cuenta, para saberlo por el diagnostico.
+            val hablaLaApp = vigilanteVoz.hablando() || ahora < sorderaHastaMs
+            if (!sonando) {
+                if (lectorArmadoMs > 0L) {
+                    registro.anotar(
+                        Entrada(
+                            ahora, "El lector calló",
+                            nota = "duró " + (ahora - lectorArmadoMs) + " ms"
+                        )
+                    )
+                    lectorArmadoMs = 0L
+                }
+                lectorHastaMs = ahora + Umbral.COLA_SORDERA_MS
+                reloj.post { decirLoPendiente() }
+            } else if (Sorderas.armarLector(sonandoOtro = true, appHablando = hablaLaApp)) {
+                lectorHastaMs = ahora + Sorderas.TOPE_LECTOR_MS
+                lectorArmadoMs = ahora
+                // Que audio la armo, a que hora y cuanto dura. Si el cambio de
+                // pantalla fue justo antes, se anota el dato sin sacar
+                // conclusiones: la API no dice por que hablo el lector.
+                val desdeCambio = if (ultimoCambioDeEstadoMs > 0L) ahora - ultimoCambioDeEstadoMs else -1L
+                val cuando = if (desdeCambio in 0L..1000L) {
+                    " · cambió el estado " + desdeCambio + " ms antes"
+                } else {
+                    ""
+                }
+                registro.anotar(
+                    Entrada(
+                        ahora, "Ventana del lector armada",
+                        nota = "la armó: " + (audioAjeno?.usosAhora() ?: "no se pudo saber") +
+                            " · tope " + (Sorderas.TOPE_LECTOR_MS / 1000L) + " s" + cuando
+                    )
+                )
+            } else {
+                audioAjenoMientrasHablaba++
+                registro.anotar(
+                    Entrada(
+                        ahora, "Audio de otro mientras la app hablaba",
+                        nota = "uso: " + (audioAjeno?.usosAhora() ?: "no se pudo saber") +
+                            " · no se armó la ventana"
+                    )
+                )
+            }
         }
 
         setContent {
@@ -261,6 +325,7 @@ class MainActivity : ComponentActivity() {
                         onCopiar = { copiar() },
                         onPedirPermiso = { pedirPermiso.launch(Manifest.permission.RECORD_AUDIO) },
                         onProbarFuentes = { probarFuentes() },
+                        onBorrarRegistro = { borrarRegistro() },
                         onIrA = { v -> estado = estado.copy(ventana = v) },
                         onIrAPestana = { p -> cambiarPestana(p) },
                         onAlternarChasquidos = { alternarChasquidos() },
@@ -606,12 +671,14 @@ class MainActivity : ComponentActivity() {
         val c = estado.afinacion.cuerdas.getOrNull(estado.indiceCuerda) ?: return
         objetivo = Musica.objetivo(c.midi, estado.escucha)
         diagnostico.limpiar()
+        seisCuerdas.reiniciar()
         diagnostico.afinacion = estado.afinacion.nombre
         diagnostico.cuerda = c.numero.toString() + " " + c.nota
 
         val cap = CapturaAudio(
             { hop, fs -> procesar(hop, fs) },
-            alternativa = estado.fuenteAudio == FuenteAudio.ALTERNATIVA
+            alternativa = estado.fuenteAudio == FuenteAudio.ALTERNATIVA,
+            soportaSinProcesar = soportaSinProcesar()
         )
         if (!cap.iniciar()) {
             estado = estado.copy(
@@ -680,12 +747,14 @@ class MainActivity : ComponentActivity() {
         afinadaDicha = false
         ultimoNivelFino = -1
         diagnostico.limpiar()
+        seisCuerdas.reiniciar()
         diagnostico.afinacion = estado.afinacion.nombre
         diagnostico.cuerda = "automatico"
 
         val cap = CapturaAudio(
             { hop, fs -> procesarAuto(hop) },
-            alternativa = estado.fuenteAudio == FuenteAudio.ALTERNATIVA
+            alternativa = estado.fuenteAudio == FuenteAudio.ALTERNATIVA,
+            soportaSinProcesar = soportaSinProcesar()
         )
         if (!cap.iniciar()) {
             estado = estado.copy(
@@ -736,9 +805,19 @@ class MainActivity : ComponentActivity() {
         val d = detectorAuto ?: return
         val a = d.analizar(hop, objetivoAuto)
         val ahora = System.currentTimeMillis()
-        anotarLectura(a, ahora)
-        if (ahora < maxOf(sorderaHastaMs, audioAjenoHastaMs)) {
+        anotarLectura(a, ahora, d.pisoAprendidoDb())
+        // El lector de pantalla ya no para el analisis: solo la voz. Se sigue
+        // midiendo y pintando aunque el lector este hablando.
+        if (!Sorderas.puedeAnalizar(ahora, sorderaHastaMs)) {
             reiniciarEstabilidad = true
+            if (a.pulsacion) {
+                registro.anotar(
+                    Entrada(
+                        ahora, RegistroAvisos.nombreAviso(ultimoAvisoEmitido),
+                        motivo = MotivoSinSonido.SORDERA_APP, nota = "no se pintó nada"
+                    )
+                )
+            }
             return
         }
         if (a.enAtaque) {
@@ -863,21 +942,65 @@ class MainActivity : ComponentActivity() {
         val detalle = String.format(Locale.US, "%+.0f cents, %.1f Hz", cents, f0Mostrada)
         runOnUiThread {
             estado = estado.copy(aviso = aviso, cents = cents, detalle = detalle, mensaje = mensajeAuto(aviso))
-            if (cambio && estado.avisosSonido) {
+            ultimoCambioDeEstadoMs = ahora
+            var sono: String? = null
+            var motivo: MotivoSinSonido? = null
+            var dijo: String? = null
+            if (cambio) {
                 val ahoraSonido = System.currentTimeMillis()
-                if (ahoraSonido - ultimoAvisoSonadoMs >= 400L) {
-                    val duracion = sonarAviso(aviso)
-                    if (duracion > 0) {
+                val demasiadoSeguido = ahoraSonido - ultimoAvisoSonadoMs < 400L
+                if (!estado.avisosSonido) {
+                    motivo = MotivoSinSonido.AVISOS_APAGADOS
+                } else if (demasiadoSeguido) {
+                    motivo = MotivoSinSonido.ANTICASCADA
+                } else {
+                    val sonado = sonarAviso(aviso)
+                    if (sonado.duracionMs > 0L && sonado.sono) {
+                        sono = sonado.nombre
                         ultimoAvisoSonadoMs = ahoraSonido
                         // El microfono oye el propio aviso: se deja sordo un
                         // momento para no contestarse solo.
-                        sorderaHastaMs = ahoraSonido + duracion + 250
+                        sorderaHastaMs = ahoraSonido + sonado.duracionMs + 250L
+                    } else {
+                        motivo = if (sonado.duracionMs <= 0L) {
+                            MotivoSinSonido.SIN_SONIDO_PROPIO
+                        } else {
+                            MotivoSinSonido.SIN_AUDIOTRACK
+                        }
                     }
                 }
+            } else {
+                motivo = MotivoSinSonido.NO_CAMBIO
             }
             val dicho = textoVoz
-            if (dicho != null) {
-                hablarSiConviene(dicho, estado.vozAuto)
+            if (dicho != null && hablarSiConviene(dicho, estado.vozAuto)) dijo = dicho
+            if (cambio || a.pulsacion) {
+                val deriva = if (est.ultimaDeriva) " (cuerda que se muere)" else ""
+                registro.anotar(
+                    Entrada(
+                        ahora, RegistroAvisos.nombreAviso(aviso) + deriva,
+                        pantalla = mensajeAuto(aviso), voz = dijo, sonido = sono, motivo = motivo
+                    )
+                )
+            }
+            // Las seis cuerdas: aqui la cuerda la adivina la app, y si se
+            // equivoco queda anotado cual creyo.
+            if (a.f0 > 0.0) {
+                val creyo = estado.afinacion.cuerdas.getOrNull(a.indiceCuerda)
+                seisCuerdas.actualizar(
+                    DatoCuerda(
+                        numero = cuerda.numero,
+                        nota = cuerda.nota,
+                        deberiaHz = objetivoCuerda,
+                        medidaHz = a.f0,
+                        cents = Musica.cents(a.f0, objetivoCuerda),
+                        estado = RegistroAvisos.nombreAviso(aviso),
+                        sono = sono,
+                        motivo = motivo,
+                        horaMs = ahora,
+                        creyo = if (creyo != null && creyo.numero != cuerda.numero) creyo.nota else null
+                    )
+                )
             }
         }
     }
@@ -937,12 +1060,21 @@ class MainActivity : ComponentActivity() {
         val e = estabilidad ?: return
         val a = d.analizar(hop, objetivo)
         val ahora = System.currentTimeMillis()
-        anotarLectura(a, ahora)
+        anotarLectura(a, ahora, d.pisoAprendidoDb())
 
         // Mientras la app esta sonando no se decide nada: si se decidiera, el
-        // microfono oiria el propio aviso y volveria a sonar.
-        if (ahora < maxOf(sorderaHastaMs, audioAjenoHastaMs)) {
+        // microfono oiria el propio aviso y volveria a sonar. Lo que diga el
+        // lector de pantalla no entra aqui: eso solo calla la voz.
+        if (!Sorderas.puedeAnalizar(ahora, sorderaHastaMs)) {
             reiniciarEstabilidad = true
+            if (a.pulsacion) {
+                registro.anotar(
+                    Entrada(
+                        ahora, RegistroAvisos.nombreAviso(ultimoAviso),
+                        motivo = MotivoSinSonido.SORDERA_APP, nota = "no se pintó nada"
+                    )
+                )
+            }
             return
         }
         // Ataque del pulso: los primeros 150 ms no son la cuerda.
@@ -985,6 +1117,10 @@ class MainActivity : ComponentActivity() {
         if (cambio) ultimoAvisoEmitido = aviso
         runOnUiThread {
             estado = estado.copy(aviso = aviso, mensaje = mensaje, detalle = detalle, cents = if (a.f0 > 0) Musica.cents(a.f0, objetivo) else 0.0)
+            ultimoCambioDeEstadoMs = ahora
+            var sono: String? = null
+            var motivo: MotivoSinSonido? = null
+            var dijo: String? = null
             if (cambio) {
                 val ahoraSonido = System.currentTimeMillis()
                 // Un minimo entre avisos y un tope de avisos seguidos: si algo
@@ -996,19 +1132,65 @@ class MainActivity : ComponentActivity() {
                     avisosRecientes.removeFirst()
                 }
                 val cascada = avisosRecientes.size > 6
-                if (cascada && !cascadaAnotada) {
-                    cascadaAnotada = true
-                    diagnostico.nota("Se corto una cascada de avisos: mas de 6 en 5 segundos.")
-                    sorderaHastaMs = ahoraSonido + 3000L
-                    avisosRecientes.clear()
-                } else if (!demasiadoSeguido && !cascada) {
-                    val duracion = sonarAviso(aviso)
-                    if (duracion > 0) {
+                if (cascada) {
+                    // El corte se anota una vez y deja 3 s sin analizar; a partir
+                    // de ahi, mientras siga habiendo mas de 6 cambios en 5 s, no
+                    // se suena. El motivo del registro es el de verdad: cascada.
+                    if (!cascadaAnotada) {
+                        cascadaAnotada = true
+                        diagnostico.nota("Se corto una cascada de avisos: mas de 6 en 5 segundos.")
+                        sorderaHastaMs = ahoraSonido + 3000L
+                        avisosRecientes.clear()
+                    }
+                    motivo = MotivoSinSonido.CASCADA
+                } else if (demasiadoSeguido) {
+                    motivo = MotivoSinSonido.ANTICASCADA
+                } else {
+                    val sonado = sonarAviso(aviso)
+                    if (sonado.duracionMs > 0L && sonado.sono) {
+                        sono = sonado.nombre
                         ultimoAvisoSonadoMs = ahoraSonido
-                        sorderaHastaMs = ahoraSonido + duracion + 250
+                        sorderaHastaMs = ahoraSonido + sonado.duracionMs + 250L
+                    } else {
+                        motivo = if (sonado.duracionMs <= 0L) {
+                            MotivoSinSonido.SIN_SONIDO_PROPIO
+                        } else {
+                            MotivoSinSonido.SIN_AUDIOTRACK
+                        }
                     }
                 }
-                hablarSiConviene(mensaje)
+                if (hablarSiConviene(mensaje)) dijo = mensaje
+            } else {
+                motivo = MotivoSinSonido.NO_CAMBIO
+            }
+            // Se anota un cambio de aviso y tambien cada pulsacion nueva: asi
+            // una pulsacion que no cambio nada deja su renglon con el motivo.
+            if (cambio || a.pulsacion) {
+                val deriva = if (e.ultimaDeriva) " (cuerda que se muere)" else ""
+                registro.anotar(
+                    Entrada(
+                        ahora, RegistroAvisos.nombreAviso(aviso) + deriva,
+                        pantalla = mensaje, voz = dijo, sonido = sono, motivo = motivo
+                    )
+                )
+            }
+            // Las seis cuerdas: en esta pestana la cuerda es la elegida.
+            val cuerdaAhora = estado.afinacion.cuerdas.getOrNull(estado.indiceCuerda)
+            if (cuerdaAhora != null && a.f0 > 0.0) {
+                val deberia = Musica.objetivo(cuerdaAhora.midi, estado.escucha)
+                seisCuerdas.actualizar(
+                    DatoCuerda(
+                        numero = cuerdaAhora.numero,
+                        nota = cuerdaAhora.nota,
+                        deberiaHz = deberia,
+                        medidaHz = a.f0,
+                        cents = Musica.cents(a.f0, deberia),
+                        estado = RegistroAvisos.nombreAviso(aviso),
+                        sono = sono,
+                        motivo = motivo,
+                        horaMs = ahora
+                    )
+                )
             }
         }
     }
@@ -1028,8 +1210,11 @@ class MainActivity : ComponentActivity() {
         Aviso.NINGUNO -> "Casi"
     }
 
-    /** Suena el aviso y devuelve cuanto dura, en milisegundos. */
-    private fun sonarAviso(aviso: Aviso): Long {
+    /** Lo que paso al intentar sonar un aviso: cuanto duro, como se llama y si sono. */
+    private data class Sonado(val duracionMs: Long, val nombre: String?, val sono: Boolean)
+
+    /** Suena el aviso y dice cuanto duro, como se llama y si sono de verdad. */
+    private fun sonarAviso(aviso: Aviso): Sonado {
         val fs = 48000
         val sonido = when (aviso) {
             // La direccion del sonido es la direccion que se le da a la
@@ -1040,9 +1225,16 @@ class MainActivity : ComponentActivity() {
             Aviso.OCTAVA_ABAJO, Aviso.OCTAVA_ARRIBA -> Sonidos.avisoOctava()
             else -> null
         }
-        if (sonido == null) return 0L
-        Reproductor.sonar(fs, sonido)
-        return (sonido.size.toLong() * 1000L / fs)
+        val nombre = when (aviso) {
+            Aviso.BAJA -> "subir"
+            Aviso.ALTA -> "bajar"
+            Aviso.AFINADA -> "afinada"
+            Aviso.OCTAVA_ABAJO, Aviso.OCTAVA_ARRIBA -> "octava"
+            else -> null
+        }
+        if (sonido == null) return Sonado(0L, null, false)
+        val sono = Reproductor.sonar(fs, sonido)
+        return Sonado(sonido.size.toLong() * 1000L / fs, nombre, sono)
     }
 
     /**
@@ -1050,11 +1242,26 @@ class MainActivity : ComponentActivity() {
      * encima de una frase a medias y no dos veces seguidas. Con el afinador
      * variando, hablar en cada lectura es un tartamudeo incomprensible.
      */
-    private fun hablarSiConviene(texto: String, activo: Boolean = estado.voz) {
-        if (texto.isEmpty() || !activo || !vozLista || vigilanteVoz.hablando()) return
+    private fun hablarSiConviene(texto: String, activo: Boolean = estado.voz): Boolean {
+        if (texto.isEmpty() || !activo || !vozLista || vigilanteVoz.hablando()) return false
         val ahora = System.currentTimeMillis()
-        if (ahora - ultimaVozMs < 2000L) return
-        ultimaVozMs = ahora
+        if (ahora - ultimaVozMs < 2000L) return false
+        return mandarDecir(texto, TextToSpeech.QUEUE_ADD)
+    }
+
+    /**
+     * Dice lo que quedo pendiente cuando el lector calle. La voz vuelve en el
+     * acto, sin esperar plazo: el plazo solo esta para el caso de que el aviso
+     * de que el lector termino no llegue.
+     */
+    private fun decirLoPendiente() {
+        val texto = vozPendiente.tomar() ?: return
+        val ahora = System.currentTimeMillis()
+        if (!Sorderas.puedeHablar(ahora, sorderaHastaMs, lectorHastaMs)) {
+            vozPendiente.guardar(texto)
+            return
+        }
+        if (!vozLista || vigilanteVoz.hablando() || !(estado.voz || estado.vozAuto)) return
         mandarDecir(texto, TextToSpeech.QUEUE_ADD)
     }
 
@@ -1063,8 +1270,15 @@ class MainActivity : ComponentActivity() {
      * en el aviso de "empezo a hablar": si ese aviso no llega, la app se queda
      * sorda para siempre. Si el motor rechaza la locucion, se libera en el acto.
      */
-    private fun mandarDecir(texto: String, modo: Int) {
+    private fun mandarDecir(texto: String, modo: Int): Boolean {
         val ahora = System.currentTimeMillis()
+        // El lector manda sobre el altavoz: si esta hablando, el afinador se
+        // calla y guarda la frase para decirla en cuanto calle.
+        if (!Sorderas.puedeHablar(ahora, sorderaHastaMs, lectorHastaMs)) {
+            vozPendiente.guardar(texto)
+            return false
+        }
+        ultimaVozMs = ahora
         ultimaFrase = texto
         ultimaFraseMs = ahora
         vigilanteVoz.empezo(texto)
@@ -1076,7 +1290,11 @@ class MainActivity : ComponentActivity() {
         } catch (e: Exception) {
             TextToSpeech.ERROR
         }
-        if (resultado == TextToSpeech.ERROR) terminoDeHablar()
+        if (resultado == TextToSpeech.ERROR) {
+            terminoDeHablar()
+            return false
+        }
+        return true
     }
 
     /** El motor aviso que termino, o la app dio la locucion por terminada. */
@@ -1089,9 +1307,16 @@ class MainActivity : ComponentActivity() {
     /** Habla por algo que hizo la persona (tocar una cuerda, cambiar de modo). */
     private fun hablar(texto: String) {
         if (!estado.voz || !vozLista) return
-        ultimaVozMs = System.currentTimeMillis()
         // Si la voz falla, los sonidos siguen.
         mandarDecir(texto, TextToSpeech.QUEUE_FLUSH)
+    }
+
+    /** Borra el registro y las seis cuerdas, para empezar de cero. */
+    private fun borrarRegistro() {
+        registro.limpiar()
+        seisCuerdas.reiniciar()
+        estado = estado.copy(textoDialogo = textoComoMeOye())
+        hablar("Registro borrado")
     }
 
     private fun abrir(d: Dialogo) {
@@ -1144,14 +1369,13 @@ class MainActivity : ComponentActivity() {
     private fun textoComoMeOye(): String {
         val ahora = System.currentTimeMillis()
         val a = ultimoAnalisis
-        val sordera = maxOf(sorderaHastaMs, audioAjenoHastaMs)
         val sb = StringBuilder()
         sb.appendLine("Fuente: " + (if (captura != null) captura?.fuente else "sin captura abierta"))
         sb.appendLine("El teléfono la declara: " + fuenteDeclarada())
         sb.appendLine("Frecuencia: " + (if (captura != null) captura?.frecuencia.toString() + " Hz" else "-"))
         sb.appendLine("Efectos: " + (captura?.efectos ?: "-"))
         if (a != null) {
-            sb.appendLine("Nivel que entra: " + dB(a.rmsEntrada) + " (" + String.format(Locale.US, "%.4f", a.rmsEntrada) + ")")
+            sb.appendLine("Nivel que entra: " + dB(PisoRuido.nivelDb(a.rmsEntrada)) + " (" + String.format(Locale.US, "%.4f", a.rmsEntrada) + ")")
             sb.appendLine("Compuerta: " + dB(a.puertaDb) + " · " + if (a.haySonido) "ABIERTA" else "CERRADA")
         } else {
             sb.appendLine("Nivel que entra: sin lecturas todavía")
@@ -1159,7 +1383,7 @@ class MainActivity : ComponentActivity() {
         sb.appendLine("Piso de señal: " + dB(PisoRuido.nivelDb(Umbral.PISO_RMS * Umbral.sensibilidad.factor)) +
             " · sensibilidad: " + Umbral.sensibilidad.nombre)
         if (a != null) {
-            sb.appendLine("Piso del cuarto: " + (detector?.pisoAprendidoDb()?.let { dB(it) } ?: "aprendiendo"))
+            sb.appendLine("Piso del cuarto: " + (ultimoPisoDb?.let { dB(it) } ?: "aprendiendo"))
             sb.appendLine("Última lectura: " + a.estado.name.lowercase(Locale.US) + " f0=" + String.format(Locale.US, "%.2f", a.f0) + " Hz")
             sb.appendLine("Motivo: " + a.motivo)
         }
@@ -1167,7 +1391,18 @@ class MainActivity : ComponentActivity() {
         sb.appendLine("Capturas de audio abiertas: " + Capturas.abiertas())
         sb.appendLine("Veces que la voz se trabó: " + vigilanteVoz.trabadas)
         sb.appendLine("Voz: " + if (vigilanteVoz.hablando()) "hablando desde hace " + vigilanteVoz.llevoMs() + " ms" else "callada")
-        sb.appendLine("Sordera: " + if (sordera > ahora) (sordera - ahora).toString() + " ms" else "ninguna")
+        sb.appendLine("Sordera de la app: " + restante(sorderaHastaMs, ahora))
+        sb.appendLine("Sordera por el lector: " + restante(lectorHastaMs, ahora))
+        sb.appendLine("Las seis cuerdas:")
+        sb.appendLine(SeisCuerdas.texto(seisCuerdas.todas(estado.afinacion, estado.escucha)))
+        sb.appendLine(RegistroAvisos.resumen(registro.ultimoAviso()))
+        val listado = RegistroAvisos.listado(registro.ultimas())
+        if (listado.isNotEmpty()) {
+            sb.appendLine("Últimos cambios:")
+            sb.appendLine(listado)
+        }
+        sb.appendLine("Audio de otros ahora: " + (audioAjeno?.usosAhora() ?: "no se puede saber"))
+        sb.appendLine("Veces que hubo audio de otro mientras la app hablaba: " + audioAjenoMientrasHablaba)
         sb.appendLine("Voz de la app: " + if (estado.vozAuto) "encendida" else "apagada" +
             " · voz del lector: " + if (hayLectorPantalla()) "sí" else "no")
         sb.appendLine("Última frase de la app: " + if (ultimaFrase.isEmpty()) "ninguna" else "\"" + ultimaFrase + "\" hace " + ((ahora - ultimaFraseMs) / 1000L) + " s")
@@ -1181,9 +1416,14 @@ class MainActivity : ComponentActivity() {
 
     private fun dB(v: Double): String = if (v <= -180.0) "-" else String.format(Locale.US, "%.1f dBFS", v)
 
+    /** Lo que queda de una espera, en texto: "ninguna" si ya paso. */
+    private fun restante(hastaMs: Long, ahoraMs: Long): String =
+        if (hastaMs > ahoraMs) (hastaMs - ahoraMs).toString() + " ms" else "ninguna"
+
     /** Guarda la ultima lectura y cuenta las validas de los ultimos 10 s. */
-    private fun anotarLectura(a: Analisis, ahora: Long) {
+    private fun anotarLectura(a: Analisis, ahora: Long, pisoDb: Double?) {
         ultimoAnalisis = a
+        if (pisoDb != null) ultimoPisoDb = pisoDb
         if (a.f0 > 0.0 && a.estado != EstadoLectura.SILENCIO) {
             synchronized(lecturasRecientes) {
                 lecturasRecientes.addLast(ahora)
@@ -1201,16 +1441,26 @@ class MainActivity : ComponentActivity() {
         lecturasRecientes.size
     }
 
-    /** Si el teléfono declara que tiene la fuente sin procesar. */
-    private fun fuenteDeclarada(): String = try {
+    /**
+     * Lo que el teléfono declara sobre la fuente sin procesar: true, false, o
+     * null si no lo dice. Es lo que decide si se pide o no (FuenteAudio.kt).
+     */
+    private fun soportaSinProcesar(): Boolean? = try {
         val am = getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
         when (am?.getProperty(android.media.AudioManager.PROPERTY_SUPPORT_AUDIO_SOURCE_UNPROCESSED)) {
-            "true" -> "sí"
-            "false" -> "no"
-            else -> "no lo dice"
+            "true" -> true
+            "false" -> false
+            else -> null
         }
     } catch (e: Exception) {
-        "no lo dice"
+        null
+    }
+
+    /** Como se cuenta en el diagnóstico. */
+    private fun fuenteDeclarada(): String = when (soportaSinProcesar()) {
+        true -> "sí"
+        false -> "no"
+        null -> "no lo dice"
     }
 
     /** Abre las tres fuentes dos segundos cada una y dice qué nivel da cada una. */

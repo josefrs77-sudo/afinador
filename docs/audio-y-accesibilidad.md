@@ -720,3 +720,106 @@ rellena y la otra solo con borde, así se ve cuál está puesta sin gastar sitio
 "(elegida)"; el lector de pantalla sigue diciendo "elegida". Los dos botones
 "Más opciones" que había dentro de las pantallas se quitan: la barra es el
 único camino.
+
+## 19. La 0.7.0: por qué no suena, y cómo se averigua
+
+José dijo el 28 de diciembre: "los avisos de guía ya no aparecen, ya no los pude
+hacer sonar con ningún lector de pantalla", y "los sonidos tampoco acompañan a
+la voz, a veces escuchan a veces no". Esta entrega no adivina la causa: la mide.
+Aquí queda lo que se averiguó, con las líneas y las fuentes.
+
+### 19.1 El bucle que dejaba la app muda: la región viva del estado
+
+**Qué es.** El texto de estado de la pantalla estaba marcado como región viva
+(`liveRegion = LiveRegionMode.Polite`), así que el lector de pantalla lo leía
+solo, sin que hiciera falta deslizar. Al leerlo, el lector suena con uso de
+accesibilidad, la app lo oye como "audio de otro", y en la 0.6.0 eso la dejaba
+sorda y sin pintar diez segundos. Al volver, el estado cambiaba, el lector lo
+volvía a leer, y otra vez diez segundos. Un bucle con su propio eco.
+**De dónde sale.** Documentación de `LiveRegionMode`: una región viva hace que
+los servicios de accesibilidad anuncien los cambios del contenido sin que el
+foco esté en él.
+https://developer.android.com/reference/kotlin/androidx/compose/ui/semantics/LiveRegionMode
+Y `AudioPlaybackConfiguration` no dice de quién es cada reproducción: solo da
+los atributos de audio, el dispositivo y el estado del reproductor, así que la
+app no puede distinguir su propio audio del de otro por el paquete.
+https://developer.android.com/reference/android/media/AudioPlaybackConfiguration
+**Qué cambia aquí.** Nada todavía en las regiones vivas: José quiere datos antes
+de decidirlo. Lo que sí cambia es que el bucle ya no puede dejarlo mudo, porque
+el lector ya no para el análisis (19.2), y todo queda anotado en el registro
+(19.5) para confirmarlo con su teléfono.
+
+### 19.2 Dos sorderas separadas: la app y el lector
+
+**Qué es.** Había una sola espera que lo apagaba todo. Ahora son dos:
+`sorderaHastaMs` (la app está sonando: su voz o sus avisos) y `lectorHastaMs`
+(otra app habla por el altavoz). La primera sigue cortando el análisis, porque
+el micrófono oiría el propio aviso. La segunda solo calla la VOZ del afinador:
+la app sigue midiendo y pintando, y los avisos sonoros siguen saliendo.
+**De dónde sale.** El mismo apartado anterior: no se puede saber de quién es el
+audio, así que la regla tiene que ser de tiempo y de estado propio. El tope de
+3 s es la red de seguridad para cuando el aviso de que el lector terminó no
+llega (Sorderas.TOPE_LECTOR_MS).
+**Qué cambia aquí.** `Sorderas.kt` (regla probada sin Android),
+`MainActivity.procesar` y `procesarAuto` miran solo la sordera propia, y la voz
+espera al lector con una frase guardada que sale en cuanto calla
+(`decirLoPendiente`). No se arma la ventana del lector si el que suena es la
+propia app.
+
+### 19.3 La fuente de micrófono, según lo que declara el teléfono
+
+**Qué es.** El Galaxy A55 de José declara que NO tiene la fuente sin procesar
+(`PROPERTY_SUPPORT_AUDIO_SOURCE_UNPROCESSED = "false"`), y aun así se le pedía:
+`AudioRecord` la acepta y devuelve una entrada con el nivel por los suelos.
+**De dónde sale.** Documentación de `AudioManager`, propiedad
+`PROPERTY_SUPPORT_AUDIO_SOURCE_UNPROCESSED`: dice si el aparato admite la fuente
+sin procesar.
+https://developer.android.com/reference/android/media/AudioManager
+**Qué cambia aquí.** `candidatasFuente(alternativa, soportaSinProcesar)`: con
+"false" se empieza por VOICE_RECOGNITION y sigue MIC; la sin procesar solo se
+pide si el teléfono dice que la tiene o no dice nada.
+
+### 19.4 La ventana de análisis, por nota
+
+**Qué es.** Eran dieciséis periodos para todo, y en el Mi 2 de la guitarra eso
+son 16384 muestras: 341 ms antes de la primera lectura, más 150 de ataque. Con
+ocho periodos la ventana baja a la mitad y el primer dato llega antes; al bajo
+se le dan diez para no perder margen en el Si 0.
+**De dónde sale.** py-tuner usa 16 por defecto y TuneLit pide cuatro periodos
+como mínimo absoluto; con siete el error mediano ya es menor que medio cent.
+**Qué cambia aquí.** `Musica.periodos()` y `Musica.ventana()`: Mi 2 en 8192
+(171 ms), La 2 y Re 3 en 4096 (85 ms), Sol 3 y arriba en 2048 (43 ms), Mi 1 y
+Si 0 del bajo en 16384 (341 ms).
+
+### 19.5 El registro y las seis cuerdas
+
+**Qué es.** José no puede diagnosticar a pulso: "si los avisos aparecen por un
+instante cuando yo haga deslizamiento o toque la pantalla para buscarlos puede
+que ya no estén". Y no quiere quedarse con la última impresión: "a veces te
+quedas con la última impresión, por ejemplo el Re, y no te fijas qué pasa en el
+Mi o en el Sol".
+**Qué cambia aquí.** Dos secciones nuevas en "Cómo me oye":
+- **Las seis cuerdas**: siempre las seis, una por renglón, con lo que debería
+  sonar, lo último medido, los cents, el estado, si sonó y cuál, o el motivo por
+  el que no sonó, y la hora. Las que no se tocaron dicen "sin tocar". En
+  Automático queda anotada la cuerda que la app creyó, si se equivocó.
+- **Los últimos cambios**: doce entradas, una por renglón, cada una con lo que
+  se pintó en pantalla, lo que dijo la voz, lo que sonó y, si no sonó, el
+  motivo de una lista cerrada (no cambió el estado, anticascada de 400 ms,
+  corte por cascada de 6 en 5 s, sordera de la app, sordera del lector,
+  interruptor de avisos apagado, chasquidos apagados, este aviso no tiene
+  sonido propio, el AudioTrack no se pudo crear). El motivo se decide donde se
+  decide si suena, y se guarda el primero que cortó.
+- La ventana del lector también se anota: qué uso de audio la armó, a qué hora
+  y cuánto duró.
+Se borra con el botón "Borrar el registro" del propio diálogo.
+
+### 19.6 La guardia de la deriva, solo informativa
+
+**Qué es.** Se escribió una guardia que congelaba el aviso cuando la cuerda se
+moría (nivel 6 dB por debajo del que puso el aviso y a menos de 10 dB de la
+compuerta). Congelaba de más: en una cuerda que decae, "Casi" y "Afinada" no
+llegaban a aparecer nunca.
+**Qué cambia aquí.** Se quita el congelamiento. La condición se sigue midiendo
+y se anota en el registro como "cuerda que se muere", sin bloquear nada: la
+deriva ya la contienen la mediana de cinco y la histéresis de dos umbrales.

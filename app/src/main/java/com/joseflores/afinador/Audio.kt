@@ -20,7 +20,9 @@ import android.media.audiofx.NoiseSuppressor
 class CapturaAudio(
     private val alLeer: (FloatArray, Int) -> Unit,
     /** Alternativa: se salta la fuente sin procesar y se usa la del sistema. */
-    private val alternativa: Boolean = false
+    private val alternativa: Boolean = false,
+    /** Lo que declara el telefono: true, false, o null si no lo dice. */
+    private val soportaSinProcesar: Boolean? = null
 ) {
 
     private var hilo: Thread? = null
@@ -60,7 +62,7 @@ class CapturaAudio(
 
     private fun abrirDeVerdad(): Boolean {
         val candidatas = ArrayList<Triple<Int, Int, String>>()
-        for (fuente in candidatasFuente(alternativa)) {
+        for (fuente in candidatasFuente(alternativa, soportaSinProcesar)) {
             val codigo = when (fuente) {
                 Fuente.SIN_PROCESAR -> MediaRecorder.AudioSource.UNPROCESSED
                 Fuente.VOZ -> MediaRecorder.AudioSource.VOICE_RECOGNITION
@@ -213,7 +215,8 @@ object Reproductor {
 
     private var corto: AudioTrack? = null
 
-    fun sonar(fs: Int, muestras: FloatArray) {
+    /** Devuelve si el sonido llego a sonar: el AudioTrack puede no crearse. */
+    fun sonar(fs: Int, muestras: FloatArray): Boolean {
         try {
             // Bajar el volumen antes de parar: cortar en seco un sonido que
             // esta sonando hace un chasquido.
@@ -249,8 +252,10 @@ object Reproductor {
             pista.write(pcm, 0, pcm.size)
             pista.play()
             corto = pista
+            return true
         } catch (e: Exception) {
-            // Un aviso que no suena no debe tumbar la app.
+            // Un aviso que no suena no debe tumbar la app, pero queda anotado.
+            return false
         }
     }
 

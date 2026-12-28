@@ -104,6 +104,25 @@ object Umbral {
     const val COLA_SORDERA_MS = 150L
 
     /**
+     * Cuanto puede caer el nivel respecto al que puso el aviso de ahora antes de
+     * dejar de creerle a la lectura.
+     *
+     * Una cuerda que se muere baja de nivel y los cents se van solos: a 5 dB
+     * sobre la compuerta la lectura deriva cent y medio sin que nadie toque la
+     * clavija. Con esta guardia el aviso no cambia mientras el nivel venga de
+     * mas de 6 dB abajo, y se espera a una pulsacion nueva.
+     */
+    const val CAIDA_DB = 6.0
+
+    /**
+     * Y solo cuenta si la lectura esta cerca de la compuerta: a menos de esto
+     * por encima de ella. Una cuerda sana que decae sigue estando lejos del
+     * ruido y se tiene que poder seguir afinando; la que deriva es la que se
+     * muere contra el fondo.
+     */
+    const val CAIDA_CERCA_DB = 10.0
+
+    /**
      * Que parte de la energia de los parciales cae en armonicos de la nota.
      *
      * Ya NO decide nada: se mide y se anota en el diagnostico. Con el umbral

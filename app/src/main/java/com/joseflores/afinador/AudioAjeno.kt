@@ -25,9 +25,11 @@ import android.os.Looper
  * En Android 36 la unica consulta publica es el uso del reproductor
  * (getAudioAttributes); si el reproductor sigue activo o en pausa
  * (isActive/getPlayerState) no es API publica, asi que aqui se mira solo el uso
- * y la app pone un tope de tiempo por su cuenta: si un lector deja su
- * reproductor en la lista aunque no hable, la app vuelve a medir a los
- * TOPE_MS en vez de quedarse sorda para siempre.
+ * y la app pone un tope de tiempo por su cuenta (Sorderas.TOPE_LECTOR_MS): si un
+ * lector deja su reproductor en la lista aunque no hable, la voz vuelve a los
+ * 3 s en vez de quedarse callada para siempre. El tope es solo la red de
+ * seguridad: lo normal es que la voz vuelva en cuanto llega el aviso de que el
+ * lector termino.
  */
 class AudioAjeno(contexto: Context, private val alCambiar: (Boolean) -> Unit) {
 
@@ -66,9 +68,35 @@ class AudioAjeno(contexto: Context, private val alCambiar: (Boolean) -> Unit) {
         emptyList()
     }
 
+    /** Los usos de audio que hay sonando ahora mismo, en palabras. */
+    fun usosAhora(): String = usosTexto(configuracionesActivas())
+
     companion object {
-        /** Tope de sordera mientras el lector habla, para no quedarse sorda para siempre. */
-        const val TOPE_MS = 10_000L
+
+        /** Nombre corto de un uso de audio, para el diagnostico. */
+        fun nombreUso(uso: Int): String = when (uso) {
+            AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY -> "accesibilidad"
+            AudioAttributes.USAGE_ASSISTANT -> "asistente"
+            AudioAttributes.USAGE_MEDIA -> "multimedia"
+            AudioAttributes.USAGE_VOICE_COMMUNICATION -> "llamada"
+            AudioAttributes.USAGE_VOICE_COMMUNICATION_SIGNALLING -> "senal de llamada"
+            AudioAttributes.USAGE_NOTIFICATION -> "notificacion"
+            AudioAttributes.USAGE_NOTIFICATION_RINGTONE -> "timbre"
+            AudioAttributes.USAGE_ALARM -> "alarma"
+            AudioAttributes.USAGE_ASSISTANCE_SONIFICATION -> "sonidos del sistema"
+            AudioAttributes.USAGE_GAME -> "juego"
+            else -> "uso " + uso
+        }
+
+        /** Los usos de una lista, sin repetir y en palabras. */
+        fun usosTexto(configuraciones: List<AudioPlaybackConfiguration>): String {
+            val usos = ArrayList<String>()
+            for (c in configuraciones) {
+                val nombre = try { nombreUso(c.audioAttributes.usage) } catch (e: Exception) { null }
+                if (nombre != null && !usos.contains(nombre)) usos.add(nombre)
+            }
+            return if (usos.isEmpty()) "ninguno" else usos.joinToString(", ")
+        }
 
         /** Si alguna de esas reproducciones es audio de accesibilidad o de un asistente. */
         fun hayVozDeOtro(configuraciones: List<AudioPlaybackConfiguration>): Boolean = configuraciones.any { c ->
