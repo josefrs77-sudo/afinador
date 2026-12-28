@@ -1,6 +1,7 @@
 package com.joseflores.afinador
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.PI
@@ -786,26 +787,82 @@ class MotorTest {
     }
 
     @Test
-    fun laSensibilidadAltaOyeUnaCuerdaMasFloja() {
+    fun laSensibilidadMueveElPisoAprendido() {
+        // Con el piso de antes (0,0012) esta prueba comprobaba que "Alta" oia
+        // una cuerda floja que "Normal" no oia. Con el piso nuevo (0,0003,
+        // -70 dBFS) las dos la oyen: ese es justo el cambio que se busca. Lo
+        // que queda por comprobar es que "Alta" siga bajando la puerta cuando
+        // el cuarto tiene fondo, que era lo que no pasaba.
+        assertEquals("los nombres", "Normal", Sensibilidad.NORMAL.nombre)
+        assertEquals("Alta", Sensibilidad.ALTA.nombre)
+        assertEquals(Sensibilidad.ALTA, Sensibilidad.NORMAL.siguiente())
+        assertEquals(Sensibilidad.NORMAL, Sensibilidad.ALTA.siguiente())
+        assertTrue("alta pide menos senal", Sensibilidad.ALTA.factor < Sensibilidad.NORMAL.factor)
+        assertTrue("y pesa menos el fondo", Sensibilidad.ALTA.escala < Sensibilidad.NORMAL.escala)
+
+        val piso = PisoRuido()
+        val minimo = PisoRuido.nivelDb(Umbral.PISO_RMS)
+        var t = 0.0
+        repeat(40) {
+            piso.actualizar(-55.0, false, t)
+            t += 0.02
+        }
+        val normal = piso.puertaDb(minimo, Sensibilidad.NORMAL.escala)!!
+        val alta = piso.puertaDb(minimo, Sensibilidad.ALTA.escala)!!
+        assertTrue("normal deja la puerta en el fondo mas diez: " + normal, abs(normal - (-45.0)) < 1.0)
+        assertTrue("alta la baja varios decibelios: " + alta, alta < normal - 6.0)
+
+        // Y el cambio de fondo: una cuerda floja que antes no se oia, ahora si.
         val a2 = Musica.frecuencia(45)
-        // Una cuerda floja, por debajo del piso normal y por encima del alto.
         val flojo = seno(a2, largo(a2), 0.0012)
         try {
-            assertEquals("los nombres", "Normal", Sensibilidad.NORMAL.nombre)
-            assertEquals("Alta", Sensibilidad.ALTA.nombre)
-            assertEquals(Sensibilidad.ALTA, Sensibilidad.NORMAL.siguiente())
-            assertEquals(Sensibilidad.NORMAL, Sensibilidad.ALTA.siguiente())
-            assertTrue("alta pide menos senal", Sensibilidad.ALTA.factor < Sensibilidad.NORMAL.factor)
-
             Umbral.sensibilidad = Sensibilidad.NORMAL
-            assertEquals("normal no lo oye", EstadoLectura.SILENCIO, medir(flojo, a2).estado)
-            Umbral.sensibilidad = Sensibilidad.ALTA
-            val alta = medir(flojo, a2)
-            assertTrue("alta si lo oye", alta.estado != EstadoLectura.SILENCIO && alta.f0 > 0.0)
-            assertTrue("y afinado", abs(Musica.cents(alta.f0, a2)) <= 5.0)
+            val normalLectura = medir(flojo, a2)
+            assertTrue("normal ya la oye", normalLectura.estado != EstadoLectura.SILENCIO && normalLectura.f0 > 0.0)
+            assertTrue("y afinada", abs(Musica.cents(normalLectura.f0, a2)) <= 5.0)
         } finally {
             Umbral.sensibilidad = Sensibilidad.NORMAL
         }
+    }
+
+    @Test
+    fun noSeAbreMasDeUnaCapturaALaVez() {
+        Capturas.reiniciar()
+        assertTrue("la primera abre", Capturas.abrir())
+        assertFalse("la segunda se rechaza en vez de acumularse", Capturas.abrir())
+        assertEquals("queda una sola", 1, Capturas.abiertas())
+        Capturas.cerrar()
+        assertEquals("al cerrar no queda ninguna", 0, Capturas.abiertas())
+        assertTrue("y se puede volver a abrir", Capturas.abrir())
+        Capturas.cerrar()
+        Capturas.cerrar()
+        assertEquals("cerrar de mas no deja el contador negativo", 0, Capturas.abiertas())
+    }
+
+    @Test
+    fun elVigilanteDaPorTerminadaUnaVozQueNoAvisa() {
+        var ahora = 1_000L
+        val vigilante = VigilanteDeVoz { ahora }
+        assertEquals("un texto corto tiene el minimo", 1500L, VigilanteDeVoz.maximoMs("Hola"))
+        assertEquals("un texto largo tiene su plazo", 60L * 40, VigilanteDeVoz.maximoMs("x".repeat(40)))
+
+        vigilante.empezo("x".repeat(40))
+        assertTrue("esta hablando", vigilante.hablando())
+        ahora += 2_000L
+        assertFalse("todavia no vencio", vigilante.vencio())
+        assertEquals("y sigue hablando", 2_000L, vigilante.llevoMs())
+        ahora += 500L
+        assertTrue("ya vencio", vigilante.vencio())
+        assertFalse("dejo de hablar", vigilante.hablando())
+        assertEquals("se anoto una trabada", 1, vigilante.trabadas)
+        assertFalse("no vuelve a vencer", vigilante.vencio())
+        assertEquals("y no suma otra", 1, vigilante.trabadas)
+
+        vigilante.empezo("Hola")
+        vigilante.termino()
+        ahora += 10_000L
+        assertFalse("si el motor avisa, no hay trabada", vigilante.vencio())
+        assertEquals("la cuenta no sube", 1, vigilante.trabadas)
     }
 
     // --- tono de referencia y fuente de audio
@@ -1044,13 +1101,14 @@ class MotorTest {
     @Test
     fun laPuertaDeRuidoAprendeElFondoDelCuarto() {
         val piso = PisoRuido()
-        assertTrue("al arrancar no se sabe nada", piso.puertaDb() == null)
+        val minimo = PisoRuido.nivelDb(Umbral.PISO_RMS)
+        assertTrue("al arrancar no se sabe nada", piso.puertaDb(minimo, 1.0) == null)
         var t = 0.0
         repeat(30) {
             piso.actualizar(-55.0, false, t)
             t += 0.02
         }
-        val puerta = piso.puertaDb()
+        val puerta = piso.puertaDb(minimo, 1.0)
         assertTrue("la puerta queda sobre el fondo: " + puerta, puerta != null && abs(puerta - (-45.0)) < 1.0)
         val antes = piso.pisoDb
         repeat(50) {

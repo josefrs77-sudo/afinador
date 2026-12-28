@@ -73,8 +73,15 @@ object Umbral {
      * Piso de senal para creer que hay una nota, con sensibilidad Normal. La
      * sensibilidad Alta lo baja; el detector y el aviso de "Senal baja" leen
      * los dos de aqui.
+     *
+     * 0,0003 es -70 dBFS, y sale de un afinador abierto que usa la misma fuente
+     * sin procesar: chromatic-tuner-android, TuningProcessor.kt, MIN_RMS =
+     * 0.0003 "about -70 dBFS; the UNPROCESSED source runs quiet". Antes eran
+     * 0,0012 (-58 dBFS), doce decibelios mas exigentes, y con la fuente sin
+     * procesar de un Samsung eso deja la cuerda por debajo de la puerta.
+     * https://github.com/chrischaps/chromatic-tuner-android
      */
-    const val PISO_RMS = 0.0012
+    const val PISO_RMS = 0.0003
 
     /**
      * Cuanto tiene que subir el nivel sobre la envolvente de los ultimos

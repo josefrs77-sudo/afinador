@@ -610,3 +610,113 @@ del bajo), que es lo que TuneLit pide para esas cuerdas.
   alcance de la app: no hay nada que medir ahí que cambie una decisión.
 - **Afinar con la pastilla magnética tirando de la cuerda.** Afecta a la
   lectura de un afinador de pinza, no al micrófono del teléfono. No aplica.
+
+## 18. La 0.6.0: una sola captura, la voz vigilada, el piso más bajo y "Cómo me oye"
+
+Esta entrega sale de lo que José contó el 28 de diciembre: "la aplicación ya
+avisa dice no te oigo pero el problema es que a veces no dice nada de nada", y
+"cuando la abrí de primero sí estaba hablando todo pero cuando la quise
+utilizar una segunda vez ya casi no habló nada y cada vez fue menos". Son dos
+fallos distintos: uno de nivel (el micrófono no oye lo suficiente) y otro de
+voz (la app se queda muda o sorda). Aquí va lo que se averiguó y por qué cada
+cambio es como es.
+
+### 18.1 Una sola captura de audio a la vez
+
+**Qué es.** `AudioRecord` tiene estado: si el constructor no consigue el
+micrófono devuelve la instancia en `STATE_UNINITIALIZED`, y `release()` es lo
+que devuelve los recursos nativos. Abrir una captura y no cerrarla deja el
+micrófono ocupado para la siguiente: en un teléfono se acumulan y cada vez
+entra menos señal.
+**De dónde sale.** Documentación de `AudioRecord`: "`release()` Releases the
+native AudioRecord resources" y el estado `STATE_UNINITIALIZED` ("indicates
+AudioRecord state is not successfully initialized").
+https://developer.android.com/reference/android/media/AudioRecord
+Afinador abierto que lo comprueba antes de usar nada, chromatic-tuner-android,
+`AudioRecorder.kt:94-98`: mira la propiedad del grabador antes de leer.
+https://github.com/chrischaps/chromatic-tuner-android
+**Qué cambia aquí.** Tres cosas. Un contador estático (`Capturas.kt`) con
+máximo una captura abierta: `abrir()` dice que no si ya hay una. `Audio.iniciar()`
+cierra antes de abrir y libera en `finally`, y si `startRecording()` falla se
+libera igual. Y los tres caminos que abrían una segunda captura (cambiar de
+pestaña, volver a pulsar Escuchar, salir de la pantalla) ahora cierran la que
+había antes de abrir la siguiente. El diagnóstico muestra el número de
+capturas abiertas.
+
+### 18.2 El vigilante de la voz
+
+**Qué es.** La app se queda sorda mientras habla. Si el aviso de "ya terminé"
+no llega, la bandera de "hablando" se queda puesta para siempre y la app no
+vuelve a oír nada: eso es exactamente "cada vez habló menos".
+**De dónde sale.** `UtteranceProgressListener` tiene `onStart`, `onDone`,
+`onError` y `onStop`; `speak()` devuelve un código y puede fallar sin llamar a
+nada.
+https://developer.android.com/reference/android/speech/tts/UtteranceProgressListener
+Afinador abierto con el mismo problema resuelto con un tope de tiempo,
+GuitarTuner, `ReadingHold.kt:32`: `MaxPauseMillis = 15000`, una lectura no se
+mantiene más de 15 s. https://github.com/SysAdminDoc/GuitarTuner
+**Qué cambia aquí.** `VigilanteDeVoz.kt`: el máximo de una locución es
+`max(1500 ms, 60 ms × caracteres)`, se revisa cada 250 ms, y si se vence se
+baja la bandera y se cuenta en `trabadas`. Además se mira el retorno de
+`speak()` (si falla, no se espera), se añade `onStop`, y la sordera que sigue a
+la voz pasa de `Long.MAX_VALUE` a un tope de ahora + 150 ms.
+
+### 18.3 El piso de ruido y la sensibilidad
+
+**Qué es.** El afinador decide si hay señal comparando el nivel con un piso. Si
+el piso está alto, una cuerda floja o un teléfono con el micrófono sordo no
+pasa la compuerta y la app dice "no te oigo" aunque haya sonido. El afinador
+abierto de referencia usa un mínimo mucho más bajo.
+**De dónde sale.** chromatic-tuner-android, `TuningProcessor.kt:339`:
+`MIN_RMS = 0.0003` (unos −70 dBFS). En Intoniva el piso aprendido se mueve con
+la sensibilidad elegida (`AdaptiveNoiseFloor.kt`, `DetectionSensitivity.kt`).
+https://github.com/Majkey25/Intoniva
+**Qué cambia aquí.** `Umbral.PISO_RMS` baja de 0,0012 a 0,0003, y
+`PisoRuido.puertaDb(minimoDb, escala)` aplica la fórmula de Intoniva: la
+compuerta es `minimo + max(0, (piso + 10) − minimo) × escala`, con escala 1,0
+en Normal y 0,4 en Alta. Antes la sensibilidad no movía nada.
+
+### 18.4 El diagnóstico "Cómo me oye"
+
+**Qué es.** Un texto que se puede copiar y mandar, con lo que hace falta para
+saber por qué la app no oye: fuente de audio, nivel, piso, compuerta, capturas
+abiertas, veces que la voz se trabó, las últimas lecturas, y qué dijo la voz
+frente a lo que se ve en pantalla. Y un botón que mide las tres fuentes de
+micrófono del teléfono, para elegir con un número y no a ciegas.
+**De dónde sale.** Las fuentes que se miden son las de la documentación de
+`MediaRecorder.AudioSource` (`UNPROCESSED`, `VOICE_RECOGNITION`, `MIC`) y la
+comprobación de si el teléfono soporta la primera es
+`AudioManager.PROPERTY_SUPPORT_AUDIO_SOURCE_UNPROCESSED`.
+https://developer.android.com/reference/android/media/MediaRecorder.AudioSource
+https://developer.android.com/reference/android/media/AudioManager
+Para que el texto que se refresca no atosigue al lector de pantalla, Intoniva
+`TunerScreen.kt:446-491` refresca cada 600 ms y solo marca como región viva los
+avisos que se anuncian. https://github.com/Majkey25/Intoniva
+**Qué cambia aquí.** `SondaDeFuentes.kt` mide 2 s por fuente (48 kHz y, si no
+da nivel, 44,1 kHz), siempre cerrando. En la pantalla, el diagnóstico se
+refresca cada 200 ms y no es región viva: se lee cuando se toca.
+
+### 18.5 La barra de abajo: tres botones y la letra grande
+
+**Qué es.** José pidió "Más opciones" en la barra de abajo, junto a Sonidos y
+Automático. Con la letra grande del sistema, tres palabras en una fila no caben
+al tamaño normal, y Android pide no cortar el texto al escalar la letra.
+**De dónde sale.** Guía de accesibilidad de Android: el texto tiene que poder
+crecer y no se debe truncar.
+https://developer.android.com/guide/topics/ui/accessibility/apps
+Medido con la tipografía de Android (Roboto Medium, la de los botones) a 18 sp:
+"Sonidos" 65,3 dp, "Automático" 93,4 dp, "Más opciones" 112,6 dp. Con letra 1,5
+pasan a 98,0 / 140,1 / 169,0 dp, y cada botón tiene 81 / 114 / 137 dp de sitio
+en un Galaxy A55 (384 dp de ancho). No caben: se cortarían.
+**Qué cambia aquí.** La barra reparte el ancho según lo que mide cada palabra
+(pesos 0,8 / 1,1 / 1,3) y cada rótulo se mide con `TextMeasurer` y baja de medio
+punto en medio punto hasta que entra, con suelo de 9 sp.
+https://developer.android.com/reference/kotlin/androidx/compose/ui/text/TextMeasurer
+Con letra 1,5 los tres quedan en 13,5 sp (unos 20 px efectivos, más grandes que
+los 18 sp de hoy) y con letra 2,0 en 10 sp (los mismos 20 px efectivos): los
+tres del mismo tamaño, en una línea y sin cortarse. Con letra normal los tres
+siguen a 18 sp y no se encogen. La pestaña elegida va
+rellena y la otra solo con borde, así se ve cuál está puesta sin gastar sitio en
+"(elegida)"; el lector de pantalla sigue diciendo "elegida". Los dos botones
+"Más opciones" que había dentro de las pantallas se quitan: la barra es el
+único camino.

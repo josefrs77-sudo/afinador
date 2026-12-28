@@ -38,8 +38,27 @@ class CapturaAudio(
         private set
     private val efectosVivos = mutableListOf<AudioEffect>()
 
+    /**
+     * Abre la entrada. Garantiza dos cosas: que no haya otra captura abierta
+     * (si la hay, falla en vez de acumular) y que cualquier fallo libere el
+     * AudioRecord y el contador, tambien cuando `startRecording()` lanza.
+     */
     fun iniciar(): Boolean {
         if (activo) return true
+        if (!Capturas.abrir()) {
+            ultimoError = "ya hay una captura de audio abierta"
+            return false
+        }
+        var exito = false
+        try {
+            exito = abrirDeVerdad()
+            return exito
+        } finally {
+            if (!exito) Capturas.cerrar()
+        }
+    }
+
+    private fun abrirDeVerdad(): Boolean {
         val candidatas = ArrayList<Triple<Int, Int, String>>()
         for (fuente in candidatasFuente(alternativa)) {
             val codigo = when (fuente) {
@@ -86,9 +105,16 @@ class CapturaAudio(
             return false
         }
         apagarEfectos(r)
-        r.startRecording()
-        if (r.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
-            ultimoError = "el microfono no arranco"
+        val arranco = try {
+            r.startRecording()
+            true
+        } catch (e: Exception) {
+            ultimoError = e.message ?: "el microfono no arranco"
+            false
+        }
+        if (!arranco || r.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+            if (ultimoError.isEmpty()) ultimoError = "el microfono no arranco"
+            liberarEfectos()
             r.release()
             record = null
             return false
@@ -161,6 +187,7 @@ class CapturaAudio(
     }
 
     fun detener() {
+        val estabaAbierta = activo
         activo = false
         hilo?.let { try { it.join(400) } catch (e: InterruptedException) { } }
         hilo = null
@@ -169,6 +196,11 @@ class CapturaAudio(
             it.release()
         }
         record = null
+        liberarEfectos()
+        if (estabaAbierta) Capturas.cerrar()
+    }
+
+    private fun liberarEfectos() {
         for (e in efectosVivos) {
             try { e.release() } catch (ex: Exception) { }
         }
@@ -306,6 +338,7 @@ class TonoSostenido(
     }
 
     fun detener() {
+        val estabaAbierta = activo
         activo = false
         hilo?.let { try { it.join(400) } catch (e: InterruptedException) { } }
         hilo = null

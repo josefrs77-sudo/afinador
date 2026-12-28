@@ -68,11 +68,20 @@ class PisoRuido {
         aprendidoS += dt
     }
 
-    /** El nivel que tiene que alcanzar un sonido para analizarse, o null mientras no se conoce el fondo. */
-    fun puertaDb(): Double? {
+    /**
+     * El nivel que tiene que alcanzar un sonido para analizarse, o null
+     * mientras no se conoce el fondo.
+     *
+     * MINIMO_DB es el piso de senal del detector (el que mueve la sensibilidad)
+     * y ESCALA dice cuanto pesa el fondo aprendido por encima de ese minimo:
+     * con 1 pesa entero, con 0 no pesa nada. Asi la sensibilidad si mueve la
+     * puerta cuando el cuarto tiene fondo, que era justo lo que no pasaba.
+     */
+    fun puertaDb(minimoDb: Double, escala: Double = 1.0): Double? {
         val piso = pisoDb ?: return null
         if (aprendidoS < APRENDER_S) return null
-        return piso + PUERTA_DB
+        val aprendida = piso + PUERTA_DB
+        return minimoDb + maxOf(0.0, aprendida - minimoDb) * escala.coerceIn(0.0, 1.0)
     }
 
     fun reiniciar() {

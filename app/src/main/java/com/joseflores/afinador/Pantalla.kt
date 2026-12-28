@@ -3,7 +3,9 @@ package com.joseflores.afinador
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,18 +25,23 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-enum class Dialogo { NINGUNO, AYUDA, DIAGNOSTICO, PERMISO, LIMITES }
+enum class Dialogo { NINGUNO, AYUDA, DIAGNOSTICO, PERMISO, LIMITES, COMO_ME_OYE }
 
 /** Dos pantallas: lo de todos los dias y el resto por categorias. */
 enum class Ventana { PRINCIPAL, OPCIONES }
@@ -93,6 +100,7 @@ fun Pantalla(
     onCerrar: () -> Unit,
     onCopiar: () -> Unit,
     onPedirPermiso: () -> Unit,
+    onProbarFuentes: () -> Unit,
     onIrA: (Ventana) -> Unit,
     onIrAPestana: (Pestana) -> Unit,
     onAlternarChasquidos: () -> Unit,
@@ -116,15 +124,18 @@ fun Pantalla(
                     )
                 estado.pestana == Pestana.AUTOMATICO ->
                     PantallaAutomatico(
-                        estado, onAlternarEscucha, onIrA, onAlternarChasquidos,
+                        estado, onAlternarEscucha, onAlternarChasquidos,
                         onAlternarAvisosSonido, onAlternarVozAuto, onCorregirAuto
                     )
                 else ->
-                    PantallaSonidos(estado, onElegirCuerda, onAlternarEscucha, onAlternarTono, onIrA)
+                    PantallaSonidos(estado, onElegirCuerda, onAlternarEscucha, onAlternarTono)
             }
         }
+        // La barra de abajo es el unico sitio desde donde se abre "Mas
+        // opciones": dentro de las pantallas ya no hay otro boton que lleve
+        // alli, para no tener dos caminos a lo mismo.
         if (estado.ventana != Ventana.OPCIONES) {
-            FilaPestanas(estado, onIrAPestana)
+            BarraInferior(estado, onIrAPestana, onIrA)
         }
     }
 
@@ -139,7 +150,7 @@ fun Pantalla(
             },
             confirmButton = {
                 when (estado.dialogo) {
-                    Dialogo.DIAGNOSTICO -> TextButton(
+                    Dialogo.DIAGNOSTICO, Dialogo.COMO_ME_OYE -> TextButton(
                         onClick = onCopiar,
                         modifier = Modifier.semantics { contentDescription = "Copiar el diagnóstico" }
                     ) { Text("Copiar", fontSize = 18.sp) }
@@ -160,6 +171,14 @@ fun Pantalla(
                         modifier = Modifier.semantics { contentDescription = "Ahora no" }
                     ) { Text("Ahora no", fontSize = 18.sp) }
                 }
+                if (estado.dialogo == Dialogo.COMO_ME_OYE) {
+                    TextButton(
+                        onClick = onProbarFuentes,
+                        modifier = Modifier.semantics {
+                            contentDescription = "Probar las tres fuentes de micrófono"
+                        }
+                    ) { Text("Probar fuentes", fontSize = 18.sp) }
+                }
             }
         )
     }
@@ -170,8 +189,7 @@ private fun PantallaSonidos(
     estado: EstadoUi,
     onElegirCuerda: (Int) -> Unit,
     onAlternarEscucha: () -> Unit,
-    onAlternarTono: () -> Unit,
-    onIrA: (Ventana) -> Unit
+    onAlternarTono: () -> Unit
 ) {
     val cuerda = estado.afinacion.cuerdas.getOrNull(estado.indiceCuerda) ?: estado.afinacion.cuerdas[0]
     Column(
@@ -274,14 +292,6 @@ private fun PantallaSonidos(
                     .semantics { contentDescription = "Parar el tono" }
             ) { Text("Parar el tono", fontSize = 20.sp) }
         }
-
-        OutlinedButton(
-            onClick = { onIrA(Ventana.OPCIONES) },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(56.dp)
-                .semantics { contentDescription = "Más opciones" }
-        ) { Text("Más opciones", fontSize = 20.sp) }
 
         Spacer(Modifier.height(24.dp))
     }
@@ -465,6 +475,13 @@ private fun PantallaOpciones(
             Text("Fuente de audio: " + estado.fuenteAudio.nombre, fontSize = 20.sp)
         }
         OutlinedButton(
+            onClick = { onAbrir(Dialogo.COMO_ME_OYE) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp)
+                .semantics { contentDescription = "Cómo me oye: nivel, piso, compuerta y capturas abiertas" }
+        ) { Text("Cómo me oye", fontSize = 18.sp) }
+        OutlinedButton(
             onClick = { onAbrir(Dialogo.DIAGNOSTICO) },
             modifier = Modifier
                 .fillMaxWidth()
@@ -503,28 +520,88 @@ private fun PantallaOpciones(
  * flojo y no saber por qué.
  */
 @Composable
-private fun FilaPestanas(estado: EstadoUi, onIrAPestana: (Pestana) -> Unit) {
+private fun BarraInferior(
+    estado: EstadoUi,
+    onIrAPestana: (Pestana) -> Unit,
+    onIrA: (Ventana) -> Unit
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         for (p in Pestana.values()) {
             val elegida = estado.pestana == p
             val nombre = if (p == Pestana.SONIDOS) "Sonidos" else "Automático"
-            Button(
-                onClick = { onIrAPestana(p) },
-                modifier = Modifier
-                    .weight(1f)
-                    .height(60.dp)
-                    .semantics {
-                        contentDescription = "Pestaña " + nombre + if (elegida) ", elegida" else ""
-                    }
-            ) {
-                Text(nombre + if (elegida) "  (elegida)" else "", fontSize = 18.sp)
+            // El ancho se reparte segun lo que mide cada palabra, para que los
+            // tres rotulos queden del mismo tamano y se encogan por igual.
+            val peso = if (p == Pestana.SONIDOS) 0.8f else 1.1f
+            val modificador = Modifier
+                .weight(peso)
+                .height(60.dp)
+                .semantics {
+                    contentDescription = "Pestaña " + nombre + if (elegida) ", elegida" else ""
+                }
+            // La elegida va rellena y la otra solo con borde: asi se ve cual
+            // esta puesta sin gastar sitio en la palabra "(elegida)".
+            if (elegida) {
+                Button(
+                    onClick = { onIrAPestana(p) },
+                    modifier = modificador,
+                    contentPadding = RellenoDeBarra
+                ) { RotuloQueCabe(nombre) }
+            } else {
+                OutlinedButton(
+                    onClick = { onIrAPestana(p) },
+                    modifier = modificador,
+                    contentPadding = RellenoDeBarra
+                ) { RotuloQueCabe(nombre) }
             }
         }
+        OutlinedButton(
+            onClick = { onIrA(Ventana.OPCIONES) },
+            modifier = Modifier
+                .weight(1.3f)
+                .height(60.dp)
+                .semantics { contentDescription = "Más opciones" },
+            contentPadding = RellenoDeBarra
+        ) { RotuloQueCabe("Más opciones") }
+    }
+}
+
+private val RellenoDeBarra = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+
+/**
+ * Un rotulo de la barra que nunca se corta.
+ *
+ * Con la letra grande del sistema (1,5 o 2,0) tres palabras en una fila no
+ * caben al tamano normal: antes el texto se partia y se salia del boton. Aqui
+ * se mide la palabra con la letra ya escalada y se baja de medio punto en
+ * medio hasta que entra, con un suelo de 9 sp. Es lo mismo que hace la barra
+ * de navegacion de Android con sus rotulos.
+ */
+@Composable
+private fun RotuloQueCabe(texto: String) {
+    val medidor = rememberTextMeasurer()
+    val densidad = LocalDensity.current
+    BoxWithConstraints {
+        val disponible = maxWidth
+        val tamano = remember(texto, disponible, densidad.fontScale, densidad.density) {
+            val tope = with(densidad) { (disponible - 6.dp).toPx() }
+            var puntos = 18f
+            while (puntos > 9f) {
+                val ancho = medidor.measure(
+                    AnnotatedString(texto),
+                    style = TextStyle(fontSize = puntos.sp, fontWeight = FontWeight.Medium),
+                    maxLines = 1
+                ).size.width
+                if (ancho <= tope) break
+                puntos -= 0.5f
+            }
+            puntos
+        }
+        Text(texto, fontSize = tamano.sp, maxLines = 1, softWrap = false)
     }
 }
 
@@ -532,7 +609,6 @@ private fun FilaPestanas(estado: EstadoUi, onIrAPestana: (Pestana) -> Unit) {
 private fun PantallaAutomatico(
     estado: EstadoUi,
     onAlternarEscucha: () -> Unit,
-    onIrA: (Ventana) -> Unit,
     onAlternarChasquidos: () -> Unit,
     onAlternarAvisosSonido: () -> Unit,
     onAlternarVozAuto: () -> Unit,
@@ -648,14 +724,6 @@ private fun PantallaAutomatico(
             }
         }
 
-        OutlinedButton(
-            onClick = { onIrA(Ventana.OPCIONES) },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(56.dp)
-                .semantics { contentDescription = "Más opciones" }
-        ) { Text("Más opciones", fontSize = 20.sp) }
-
         Spacer(Modifier.height(16.dp))
     }
 }
@@ -680,5 +748,6 @@ fun tituloDialogo(d: Dialogo): String = when (d) {
     Dialogo.DIAGNOSTICO -> "Diagnóstico"
     Dialogo.LIMITES -> "Qué no puede hacer"
     Dialogo.PERMISO -> "Permiso del micrófono"
+    Dialogo.COMO_ME_OYE -> "Cómo me oye"
     Dialogo.NINGUNO -> ""
 }

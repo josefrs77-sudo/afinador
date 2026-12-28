@@ -100,6 +100,9 @@ class Detector(
     private val muestrasAtaque = (Umbral.ATAQUE_MS * fs / 1000L).toInt()
     /** Nivel suavizado de los ultimos 0.3 s, para reconocer una pulsacion. */
     private var envolvente = 0.0
+    /** El fondo del cuarto aprendido, en dBFS, o null si todavia no se sabe. */
+    fun pisoAprendidoDb(): Double? = piso.pisoDb
+
     /** Reloj del detector en segundos, para el piso de ruido. */
     private var relojS = 0.0
     /** La cuerda que se venia leyendo en el modo automatico (-1 si ninguna). */
@@ -158,7 +161,8 @@ class Detector(
         // hay nada que analizar. El piso se aprende mientras no suena nada, asi
         // que el mismo ajuste sirve en un cuarto callado y en uno ruidoso.
         val nivelDb = PisoRuido.nivelDb(rmsEntrada)
-        val puertaDb = maxOf(PisoRuido.nivelDb(pisoRms), piso.puertaDb() ?: -200.0)
+        val minimoDb = PisoRuido.nivelDb(pisoRms)
+        val puertaDb = piso.puertaDb(minimoDb, Umbral.sensibilidad.escala) ?: minimoDb
         val haySonido = nivelDb > puertaDb
 
         // Una pulsacion se reconoce por el salto del nivel sobre la envolvente
