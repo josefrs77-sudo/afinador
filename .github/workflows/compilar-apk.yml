@@ -122,6 +122,18 @@ jobs:
             exit 1
           fi
 
+      # Solo cuando no se publica el release: en el camino normal el APK sale
+      # por el release, que no gasta almacenamiento de artefactos, y así el build
+      # no depende de ese cupo. Con "publicar" apagado, este es el único sitio
+      # del que se puede bajar el APK.
+      - name: Guardar el APK como artefacto, solo si no se publica
+        if: inputs.publicar != true
+        uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+
       - name: Revisar la firma y anotar la huella
         run: |
           APK=app/build/outputs/apk/release/app-release.apk
