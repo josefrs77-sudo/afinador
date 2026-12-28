@@ -30,9 +30,27 @@ object Voz {
     const val VERBO_SUBE = "Sube"
     const val VERBO_BAJA = "Baja"
 
+    /**
+     * A partir de cuantos cents la voz deja de decir el numero.
+     *
+     * Medio semitono, 50 cents. Por encima de ahi la lectura esta mas cerca de
+     * la nota vecina que de la cuerda, y decir "baja dos mil trescientos" no es
+     * una instruccion: es un numero inventado sobre una cuerda que la app ni
+     * siquiera ha identificado. Las zonas de afinado publicadas van de 2 a 10
+     * cents (Tunable 10, 6 o 2 segun el nivel; Intoniva 3; chromatic-tuner 4;
+     * GuitarTuner 5), asi que entre 10 y 50 no hay ninguna instruccion de
+     * afinado que dar, y por encima de 50 ya no es esta cuerda.
+     *
+     * Los escalones de abajo (40, 30, 20, 15, 10, 5, 4, 3, 2, 1) no cambian.
+     */
+    const val TOPE_NUMERO = 50.0
+
     /** Escalon de cents que corresponde a un error, ya redondeado a la cadencia. */
     fun nivel(cents: Double): Int {
         val error = abs(cents)
+        // Por encima del tope todo es el mismo escalon: asi la voz no repite
+        // "Baja" en cada lectura disparatada, porque el numero ya no cambia.
+        if (error > TOPE_NUMERO) return TOPE_NUMERO.toInt()
         return when {
             error >= 20.0 -> (error / 10.0).toInt() * 10
             error >= 5.0 -> (error / 5.0).toInt() * 5
@@ -49,8 +67,13 @@ object Voz {
      * La cuerda por debajo del tono hay que subirla, y por encima bajarla: el
      * signo de [cents] dice cual es cual (negativo es baja).
      */
-    fun accion(cents: Double, nivel: Int): String =
-        (if (cents < 0.0) VERBO_SUBE else VERBO_BAJA) + " " + palabra(nivel).lowercase()
+    fun accion(cents: Double, nivel: Int): String {
+        val verbo = if (cents < 0.0) VERBO_SUBE else VERBO_BAJA
+        // Por encima del tope no se dice el numero: solo la accion. Un "baja
+        // 1890" no dice nada que se pueda usar y descontrola a quien afina.
+        if (abs(cents) > TOPE_NUMERO) return verbo
+        return verbo + " " + palabra(nivel).lowercase()
+    }
 
     /**
      * Dentro de la ventana, el numero fino: 2, 1 o 0 cents.

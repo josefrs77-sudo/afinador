@@ -103,6 +103,16 @@ class Detector(
     /** El fondo del cuarto aprendido, en dBFS, o null si todavia no se sabe. */
     fun pisoAprendidoDb(): Double? = piso.pisoDb
 
+    /**
+     * Que parte del ultimo salto venia recortada a tope (0 a 1).
+     *
+     * El microfono recorta cuando la cuerda suena muy fuerte y pegada, y una
+     * onda recortada es donde el detector se equivoca de octava. Se mide para el
+     * diagnostico; todavia no se rechaza ningun cuadro por esto.
+     */
+    var recorteUltimo: Double = 0.0
+        private set
+
     /** Reloj del detector en segundos, para el piso de ruido. */
     private var relojS = 0.0
     /** La cuerda que se venia leyendo en el modo automatico (-1 si ninguna). */
@@ -152,8 +162,17 @@ class Detector(
         }
 
         var sumaEntrada = 0.0
-        for (v in nuevas) sumaEntrada += v.toDouble() * v.toDouble()
+        var alTope = 0
+        for (v in nuevas) {
+            sumaEntrada += v.toDouble() * v.toDouble()
+            if (abs(v) >= 0.99f) alTope++
+        }
         val rmsEntrada = if (nuevas.isNotEmpty()) sqrt(sumaEntrada / nuevas.size) else 0.0
+        // Que parte de este salto viene recortada a tope. El microfono de un
+        // telefono recorta cuando la cuerda suena fuerte y pegada, y una onda
+        // recortada es justo donde el detector se equivoca de octava. Se mide
+        // para el diagnostico: todavia no se usa para rechazar nada.
+        recorteUltimo = if (nuevas.isNotEmpty()) alTope.toDouble() / nuevas.size else 0.0
         val dt = if (nuevas.isEmpty()) 0.0 else nuevas.size.toDouble() / fs
         relojS += dt
 

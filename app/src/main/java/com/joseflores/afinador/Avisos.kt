@@ -58,6 +58,23 @@ object Avisos {
         NotaAviso(349.23, 200, 0.90)
     )
 
+    /**
+     * Casi: una sola nota, la que le faltaba al ritmo.
+     *
+     * Es el aviso de "ya casi", cuando la cuerda esta dentro de la ventana pero
+     * todavia no se confirmo. Jose lo pidio: con una pulsacion sola, la cuerda
+     * se muere antes de los 300 ms que hacen falta para "Afinada", asi que este
+     * es el aviso que mas oye y era el unico que no sonaba.
+     *
+     * Una nota y no dos ni tres: lo que mas separa dos avisos es cuantas notas
+     * lleva cada uno (la regla de las guias de earcons que ya sigue este
+     * archivo). Con 1, 2, 2, 3 y 3 quedan cinco ritmos distintos. La nota es Re 5,
+     * que no se usa en ningun otro aviso, y dura 140 ms para que se oiga entera.
+     */
+    val CASI = listOf(
+        NotaAviso(587.33, 140, 0.90)
+    )
+
     /** Silencio entre avisos seguidos. */
     const val SILENCIO_MS = 100
 

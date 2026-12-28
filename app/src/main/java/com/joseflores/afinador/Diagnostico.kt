@@ -25,8 +25,27 @@ class Diagnostico {
     var modoBlanqueo = 1
     var timbre = ""
     var error = ""
+    /** Cuantas lecturas se anotaron y cuantas venian con el microfono recortado. */
+    var lecturas = 0
+    var lecturasRecortadas = 0
+    /** Cuantas se tomaron con la ventana del lector armada. */
+    var lecturasConLector = 0
 
-    fun anotar(a: Analisis, objetivo: Double, aviso: Aviso, ahoraMs: Long) {
+    /**
+     * @param lectorArmado si en ese instante estaba armada la ventana del lector.
+     * @param recorte que parte del salto venia recortada a tope (0 a 1).
+     */
+    fun anotar(
+        a: Analisis,
+        objetivo: Double,
+        aviso: Aviso,
+        ahoraMs: Long,
+        lectorArmado: Boolean = false,
+        recorte: Double = 0.0
+    ) {
+        lecturas++
+        if (recorte >= 0.01) lecturasRecortadas++
+        if (lectorArmado) lecturasConLector++
         val texto = buildString {
             append(formato.format(Date(ahoraMs)))
             append("  ")
@@ -57,6 +76,11 @@ class Diagnostico {
             append(a.ventana)
             append("  fsAnalisis=")
             append(a.fsAnalisis)
+            append("  recorte=")
+            append(fmt(recorte * 100.0, 0))
+            append("%")
+            append("  lector=")
+            append(if (lectorArmado) "armado" else "no")
             if (a.motivo.isNotEmpty() && a.motivo != "ok") {
                 append("  motivo=")
                 append(a.motivo)
@@ -84,6 +108,10 @@ class Diagnostico {
         appendLine("Captura: " + frecuenciaCaptura + " Hz, fuente: " + fuente)
         appendLine("Aplanado del espectro: " + modoBlanqueo + ", timbre del tono: " + timbre)
         if (error.isNotEmpty()) appendLine("Ultimo error: " + error)
+        appendLine(
+            "Lecturas: " + lecturas + ", con recorte a tope: " + lecturasRecortadas +
+                ", con el lector armado: " + lecturasConLector
+        )
         if (extra.isNotEmpty()) appendLine(extra)
         if (notas.isNotEmpty()) {
             appendLine("Anotaciones:")

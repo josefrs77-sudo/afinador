@@ -132,6 +132,28 @@ class MainActivity : ComponentActivity() {
     private val seisCuerdas = SeisCuerdas()
     /** Cuando se armo la ventana del lector, para anotar cuanto duro. */
     private var lectorArmadoMs = 0L
+    /**
+     * Si ahora mismo hay un episodio del lector abierto.
+     *
+     * Android avisa en cada cambio de la lista de lo que suena, no una vez por
+     * episodio, asi que sin esta memoria la ventana se rearmaba sin parar y el
+     * tope de 3 s no caducaba nunca. Es lo que dejo la app muda el 28 de
+     * diciembre: 1350 avisos mientras hablaba ella misma.
+     */
+    private var lectorSonando = false
+    /** Cuantos avisos del sistema trajo el episodio abierto, para anotar uno solo. */
+    private var lectorAvisos = 0
+    /** La ultima vez que se anoto un aviso de audio ajeno mientras hablaba la app. */
+    private var ultimoAjenoAnotadoMs = 0L
+    /**
+     * Hasta cuando se calcula que dura la voz propia que se acaba de mandar decir.
+     *
+     * Sirve SOLO para clasificar como nuestra una reproduccion de accesibilidad:
+     * el motor de voz del sistema marca su audio como USAGE_ASSISTANCE_ACCESSIBILITY,
+     * igual que el lector de pantalla, y sin esto la app se toma por el lector. No
+     * para el analisis ni la pantalla: eso es cosa de [sonidoPropioHastaMs].
+     */
+    @Volatile private var vozPropiaHastaMs = 0L
     /** La hora del ultimo cambio de mensaje en pantalla. */
     @Volatile private var ultimoCambioDeEstadoMs = 0L
 
@@ -266,50 +288,66 @@ class MainActivity : ComponentActivity() {
         // sonando y un lector puede dejar el suyo en la lista.
         audioAjeno = AudioAjeno(this) { sonando ->
             val ahora = System.currentTimeMillis()
-            // La voz de la app tambien puede llegar marcada como audio de
-            // accesibilidad: si el que suena es el propio afinador, no se arma
-            // la ventana del lector. Se cuenta, para saberlo por el diagnostico.
-            val hablaLaApp = vigilanteVoz.hablando() || ahora < sonidoPropioHastaMs
+            // La voz de la app tambien llega marcada como audio de accesibilidad:
+            // el motor de voz del sistema usa ese uso, igual que el lector. Si el
+            // que suena es el propio afinador, no se arma la ventana.
+            val hablaLaApp = vigilanteVoz.hablando() || ahora < vozPropiaHastaMs || ahora < sonidoPropioHastaMs
             if (!sonando) {
-                if (lectorArmadoMs > 0L) {
+                if (lectorSonando) {
                     registro.anotar(
                         Entrada(
                             ahora, "El lector calló",
-                            nota = "duró " + (ahora - lectorArmadoMs) + " ms"
+                            nota = "duró " + (ahora - lectorArmadoMs) + " ms · avisos seguidos: " + lectorAvisos
                         )
                     )
+                    lectorSonando = false
                     lectorArmadoMs = 0L
+                    lectorAvisos = 0
                 }
                 lectorHastaMs = ahora + Umbral.COLA_SORDERA_MS
                 reloj.post { decirLoPendiente() }
             } else if (Sorderas.armarLector(sonandoOtro = true, appHablando = hablaLaApp)) {
-                lectorHastaMs = ahora + Sorderas.TOPE_LECTOR_MS
-                lectorArmadoMs = ahora
-                // Que audio la armo, a que hora y cuanto dura. Si el cambio de
-                // pantalla fue justo antes, se anota el dato sin sacar
-                // conclusiones: la API no dice por que hablo el lector.
-                val desdeCambio = if (ultimoCambioDeEstadoMs > 0L) ahora - ultimoCambioDeEstadoMs else -1L
-                val cuando = if (desdeCambio in 0L..1000L) {
-                    " · cambió el estado " + desdeCambio + " ms antes"
-                } else {
-                    ""
-                }
-                registro.anotar(
-                    Entrada(
-                        ahora, "Ventana del lector armada",
-                        nota = "la armó: " + (audioAjeno?.usosAhora() ?: "no se pudo saber") +
-                            " · tope " + (Sorderas.TOPE_LECTOR_MS / 1000L) + " s" + cuando
+                // Un renglon por episodio, no uno por aviso: los avisos del
+                // sistema llegan decenas por segundo y llenaban el registro.
+                if (Sorderas.nuevoEpisodio(lectorSonando, ahora, lectorHastaMs)) {
+                    lectorSonando = true
+                    lectorArmadoMs = ahora
+                    lectorAvisos = 0
+                    lectorHastaMs = ahora + Sorderas.TOPE_LECTOR_MS
+                    // Que audio la armo, a que hora y cuanto dura. Si el cambio
+                    // de pantalla fue justo antes, se anota el dato sin sacar
+                    // conclusiones: la API no dice por que hablo el lector.
+                    val desdeCambio = if (ultimoCambioDeEstadoMs > 0L) ahora - ultimoCambioDeEstadoMs else -1L
+                    val cuando = if (desdeCambio in 0L..1000L) {
+                        " · cambió el estado " + desdeCambio + " ms antes"
+                    } else {
+                        ""
+                    }
+                    registro.anotar(
+                        Entrada(
+                            ahora, "Ventana del lector armada",
+                            nota = "la armó: " + (audioAjeno?.usosAhora() ?: "no se pudo saber") +
+                                " · tope " + (Sorderas.TOPE_LECTOR_MS / 1000L) + " s" + cuando
+                        )
                     )
-                )
+                } else {
+                    // Ya estaba armada: no se extiende, para que el tope caduque
+                    // de verdad, y no se anota nada.
+                    lectorAvisos++
+                }
             } else {
                 audioAjenoMientrasHablaba++
-                registro.anotar(
-                    Entrada(
-                        ahora, "Audio de otro mientras la app hablaba",
-                        nota = "uso: " + (audioAjeno?.usosAhora() ?: "no se pudo saber") +
-                            " · no se armó la ventana"
+                // Uno cada dos segundos como mucho: esto tambien llega a rafagas.
+                if (ahora - ultimoAjenoAnotadoMs >= 2000L) {
+                    ultimoAjenoAnotadoMs = ahora
+                    registro.anotar(
+                        Entrada(
+                            ahora, "Audio de otro mientras la app hablaba",
+                            nota = "uso: " + (audioAjeno?.usosAhora() ?: "no se pudo saber") +
+                                " · no se armó la ventana · veces: " + audioAjenoMientrasHablaba
+                        )
                     )
-                )
+                }
             }
         }
 
@@ -638,7 +676,26 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Hasta donde busca el modo automatico, segun lo que se escuche. */
-    private fun techoAuto(): Double = if (estado.escucha == Escucha.ARMONICO) 1300.0 else 600.0
+    /**
+     * Hasta que frecuencia se busca en el modo automatico.
+     *
+     * Es la cuerda mas aguda de la afinacion con un 10% de margen, y nada mas.
+     * Antes eran 600 Hz fijos (1300 en armonicos) con la cuerda mas aguda en
+     * 329,6: entraba cualquier pico espurio por encima de la cuerda mas aguda y
+     * el plegado de octava lo convertia en otra cuerda. El diagnostico del 28 de
+     * diciembre trae tres lecturas de 392 Hz en tres cuerdas distintas, y las
+     * tres acabaron en "cree que es Sol 3".
+     *
+     * El 10% son unos 1,65 semitonos. Una cuerda mas pasada que eso no se ve, y
+     * antes se veia como otra cuerda: es a proposito, mejor no decir nada que
+     * decir la cuerda equivocada.
+     */
+    private fun techoAuto(): Double {
+        val aguda = estado.afinacion.cuerdas.lastOrNull()
+            ?.let { Musica.objetivo(it.midi, estado.escucha) }
+            ?: return 600.0
+        return aguda * 1.1
+    }
 
     /** El nombre de la cuerda, tal como se dice cuando cambia. */
     private fun etiquetaCuerda(nota: String): String =
@@ -923,7 +980,7 @@ class MainActivity : ComponentActivity() {
         val para = a.copy(estado = estadoLectura, cents = cents)
         val est = estabilidadAuto ?: return
         val aviso = est.actualizar(para, ahora)
-        diagnostico.anotar(para, objetivoCuerda, aviso, ahora)
+        diagnostico.anotar(para, objetivoCuerda, aviso, ahora, lectorArmado = ahora < lectorHastaMs, recorte = d.recorteUltimo)
 
         val cambio = aviso != ultimoAvisoEmitido
         if (cambio) ultimoAvisoEmitido = aviso
@@ -1022,8 +1079,10 @@ class MainActivity : ComponentActivity() {
                 )
             }
             // Las seis cuerdas: aqui la cuerda la adivina la app, y si se
-            // equivoco queda anotado cual creyo.
-            if (a.f0 > 0.0) {
+            // equivoco queda anotado cual creyo. Una lectura tomada con la
+            // ventana del lector armada es la voz del altavoz, no la cuerda: se
+            // pinta, pero no se apunta.
+            if (a.f0 > 0.0 && ahora >= lectorHastaMs) {
                 val creyo = estado.afinacion.cuerdas.getOrNull(a.indiceCuerda)
                 seisCuerdas.actualizar(
                     DatoCuerda(
@@ -1124,7 +1183,7 @@ class MainActivity : ComponentActivity() {
         val aviso = e.actualizar(a, ahora)
         contador++
         if (aviso != ultimoAviso || contador % 40 == 0) {
-            diagnostico.anotar(a, objetivo, aviso, ahora)
+            diagnostico.anotar(a, objetivo, aviso, ahora, lectorArmado = ahora < lectorHastaMs, recorte = d.recorteUltimo)
         }
         // Sin lectura, el mensaje sale solo cuando la condicion dura: un aviso
         // que aparece y desaparece cada segundo es peor que el silencio.
@@ -1226,9 +1285,10 @@ class MainActivity : ComponentActivity() {
                     )
                 )
             }
-            // Las seis cuerdas: en esta pestana la cuerda es la elegida.
+            // Las seis cuerdas: en esta pestana la cuerda es la elegida. Con la
+            // ventana del lector armada no se apunta: esa lectura es del altavoz.
             val cuerdaAhora = estado.afinacion.cuerdas.getOrNull(estado.indiceCuerda)
-            if (cuerdaAhora != null && a.f0 > 0.0) {
+            if (cuerdaAhora != null && a.f0 > 0.0 && ahora >= lectorHastaMs) {
                 val deberia = Musica.objetivo(cuerdaAhora.midi, estado.escucha)
                 seisCuerdas.actualizar(
                     DatoCuerda(
@@ -1275,6 +1335,9 @@ class MainActivity : ComponentActivity() {
             Aviso.ALTA -> Sonidos.avisoBajar()
             Aviso.AFINADA -> Sonidos.avisoAfinada()
             Aviso.OCTAVA_ABAJO, Aviso.OCTAVA_ARRIBA -> Sonidos.avisoOctava()
+            // "Casi": una nota sola. Antes no tenia sonido y era el aviso que
+            // mas salia con una pulsacion sola.
+            Aviso.NINGUNO -> Sonidos.avisoCasi()
             else -> null
         }
         val nombre = when (aviso) {
@@ -1282,6 +1345,7 @@ class MainActivity : ComponentActivity() {
             Aviso.ALTA -> "bajar"
             Aviso.AFINADA -> "afinada"
             Aviso.OCTAVA_ABAJO, Aviso.OCTAVA_ARRIBA -> "octava"
+            Aviso.NINGUNO -> "casi"
             else -> null
         }
         if (sonido == null) return Sonado(0L, null, false)
@@ -1365,6 +1429,9 @@ class MainActivity : ComponentActivity() {
         ultimaFrase = texto
         ultimaFraseMs = ahora
         vigilanteVoz.empezo(texto)
+        // Cuanto se calcula que dura esta frase. Sirve para saber que el audio de
+        // accesibilidad que aparezca en ese rato es nuestro, y no del lector.
+        vozPropiaHastaMs = ahora + VigilanteDeVoz.maximoMs(texto) + Umbral.COLA_SORDERA_MS
         reloj.removeCallbacks(tareaVigilante)
         reloj.postDelayed(tareaVigilante, VigilanteDeVoz.REVISION_MS)
         val resultado = try {
@@ -1382,6 +1449,7 @@ class MainActivity : ComponentActivity() {
     /** El motor aviso que termino, o la app dio la locucion por terminada. */
     private fun terminoDeHablar() {
         vigilanteVoz.termino()
+        vozPropiaHastaMs = 0L
         reloj.removeCallbacks(tareaVigilante)
     }
 

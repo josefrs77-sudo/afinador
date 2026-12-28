@@ -55,6 +55,21 @@ object Sorderas {
     fun puedeHablar(ahoraMs: Long, lectorHastaMs: Long): Boolean = ahoraMs >= lectorHastaMs
 
     /**
+     * Si este aviso de audio ajeno abre un episodio nuevo del lector.
+     *
+     * Android avisa cada vez que cambia la lista de lo que esta sonando, y eso
+     * pasa decenas de veces por segundo: cada pitido nuestro es una reproduccion
+     * de multimedia que aparece y desaparece, y el motor de voz cambia de estado
+     * todo el rato. Si cada aviso rearmara la ventana, el tope de 3 s no caducaria
+     * nunca y la voz del afinador no volveria nunca.
+     *
+     * Se arma solo cuando antes no lo estaba, o cuando la ventana ya caduco: eso
+     * segundo cubre el caso de que el aviso de "el lector callo" no llegue.
+     */
+    fun nuevoEpisodio(armada: Boolean, ahoraMs: Long, lectorHastaMs: Long): Boolean =
+        !armada || ahoraMs >= lectorHastaMs
+
+    /**
      * Armar la ventana del lector cuando aparece audio de accesibilidad.
      *
      * Solo si el que suena NO es la app: su propia voz tambien puede llegar

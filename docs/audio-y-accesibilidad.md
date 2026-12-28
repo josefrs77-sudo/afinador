@@ -931,3 +931,103 @@ para que con la letra grande del teléfono el texto no se corte, dentro de una
 columna que ya se desplaza. Lo que solo se sabe con el teléfono de José: si el
 aviso de cada pulsación llega a tiempo, si la voz corta bien la frase anterior y
 si el golpe de un portazo ya no se anuncia.
+
+## 21. La 0.9.0: la app se estaba tomando por el lector
+
+José probó la 0.8.0 el 28 de diciembre y mandó tres datos que lo explican todo:
+"ya no me deja sin voz y sin sonidos", "la aguja, o lo que interpreta la voz, se
+mueve de un lado hacia otro" y "de repente me dice baja 1890, baja 2350". Tenía
+Jieshuo encendido. El diagnóstico de su teléfono trae la causa.
+
+### 21.1 La ventana del lector se armaba sin parar
+
+**Qué es.** La app se calla la voz mientras el lector de pantalla habla. Para
+saberlo escucha el audio del sistema: si aparece una reproducción de
+accesibilidad, arma una ventana de 3 s y espera a que el lector calle.
+
+**Qué pasaba.** La ventana se armaba en cada aviso del sistema, no una vez por
+episodio. Android avisa en cada cambio de la lista de lo que está sonando, y esa
+lista cambia decenas de veces por segundo. Su diagnóstico lo dice con números:
+1350 avisos de "audio de otro mientras la app hablaba", y decenas de renglones
+"Ventana del lector armada" entre las 12:56:38 y las 12:56:53. Con cada aviso la
+ventana volvía a empezar, así que el tope de 3 s no caducaba nunca y la app se
+quedaba muda para siempre.
+
+**Y lo que la armaba era la propia app.** Sus pitidos salen con
+`USAGE_MEDIA` (Audio.kt:238 y 305): cada pitido es una reproducción de
+multimedia que aparece y desaparece, y eso dispara el aviso del sistema. Su voz
+sale del motor del sistema, que usa `USAGE_ASSISTANCE_ACCESSIBILITY` por
+defecto: la misma marca que el lector. Así que la app se oía a sí misma, se
+tomaba por el lector y se callaba.
+
+**Qué cambia aquí.**
+- `Sorderas.nuevoEpisodio`: la ventana se arma solo al abrir episodio, o cuando
+  ya caducó. Los avisos siguientes no la rearman ni se anotan.
+- `vozPropiaHastaMs` (MainActivity.kt): cuánto se calcula que dura la frase que
+  se acaba de mandar decir. Solo sirve para clasificar como nuestra una
+  reproducción de accesibilidad. No para el análisis ni la pantalla.
+- Un renglón por episodio, con cuántos avisos trajo, en vez de uno por aviso. El
+  registro tiene doce huecos y se llenaba con esto: por eso el resumen decía
+  "Último aviso: todavía ninguno" mientras la tabla de las seis cuerdas sí tenía
+  un aviso anotado.
+
+### 21.2 El techo de búsqueda, en la cuerda más aguda
+
+**Qué es.** En el modo automático la app busca el periodo entre una cuarta por
+debajo de la cuerda más grave y un techo por arriba. El techo eran 600 Hz fijos
+(1300 en armónicos) con la cuerda más aguda en 329,6.
+
+**Por qué importa.** Cualquier pico espurio por encima de la cuerda más aguda
+entraba en la búsqueda, y después el plegado de octava lo convertía en otra
+cuerda. Su diagnóstico trae 392 Hz en tres cuerdas distintas (La 2, Re 3, Mi 4) y
+las tres acabaron en "cree que es Sol 3": 392 es Sol 4, y 196 es Sol 3.
+
+**Qué cambia aquí.** `MainActivity.techoAuto()`: la cuerda más aguda con un 10%
+de margen. Son unos 1,65 semitonos: una cuerda más pasada que eso no se ve, y
+antes se veía como otra cuerda. Es a propósito.
+
+### 21.3 Recorte y lector, medidos y anotados
+
+**Qué es.** Cada lectura del diagnóstico dice ahora dos cosas más: `recorte`, el
+porcentaje de muestras que vienen a tope en ese salto, y `lector`, si la ventana
+del lector estaba armada en ese instante. Arriba, el resumen cuenta cuántas
+lecturas hubo, cuántas con recorte y cuántas con el lector armado.
+
+**De dónde sale.** Con la entrada a -9 dBFS (rmsEntrada 0,35) el micrófono
+recorta, y una onda recortada es donde un detector de periodo se equivoca de
+octava. `Detector.recorteUltimo` lo mide en el mismo recorrido que ya calcula el
+nivel: no cuesta nada. Todavía no se rechaza ningún cuadro por recorte; primero
+se mide, y con sus datos se decide.
+
+**Y una regla que ya vale.** Una lectura tomada con la ventana del lector armada
+es la voz del altavoz, no la cuerda: se sigue pintando, pero no se apunta en la
+tabla de las seis cuerdas ni cambia la cuerda elegida. Se acabó el "creyó Sol 3"
+cuando el que hablaba era el teléfono.
+
+### 21.4 La voz no dice números que no existen
+
+**Qué es.** "Baja 2350" no es una instrucción: es un número inventado sobre una
+cuerda que la app ni siquiera ha identificado, y descontrola a quien afina.
+
+**De dónde sale.** Medio semitono, 50 cents: por encima de ahí la lectura está
+más cerca de la nota vecina que de la cuerda. Las zonas de afinado publicadas van
+de 2 a 10 cents (Tunable 10, 6 o 2 según el nivel; Intoniva 3;
+chromatic-tuner-android 4; GuitarTuner 5), así que entre 10 y 50 no hay ninguna
+instrucción de afinado que dar.
+
+**Qué cambia aquí.** `Voz.TOPE_NUMERO`: por encima de 50 cents la voz dice
+"Sube" o "Baja" a secas. Los escalones de abajo (40, 30, 20, 15, 10, 5, 4, 3, 2,
+1) no cambian. Y `Voz.nivel` devuelve el mismo escalón por encima del tope, para
+que la voz no repita "Baja" en cada lectura disparatada. En pantalla se sigue
+viendo el número completo: el que mira decide si le sirve.
+
+### 21.5 "Casi" ya suena
+
+**Qué es.** "Casi" era el aviso que más salía con una pulsación sola (la cuerda
+se muere antes de los 300 ms que piden "Afinada") y el único que no tenía sonido.
+
+**Qué cambia aquí.** Un earcon nuevo de una sola nota, Re 5, 140 ms, con el mismo
+timbre que los otros cuatro (`Avisos.CASI`, `Sonidos.avisoCasi`). Una nota y no
+dos ni tres: lo que más separa dos avisos es cuántas notas lleva cada uno. Con
+1, 2, 2, 3 y 3 quedan cinco ritmos distintos, y la nota no se usa en ningún otro
+aviso.

@@ -1510,4 +1510,85 @@ class MotorTest {
         val a2 = d.analizar(primer, objetivo)
         assertTrue("una cuerda pulsada si es una pulsacion", a2.pulsacion)
     }
+
+    // --- la ventana del lector y los numeros de la voz (0.9.0)
+
+    @Test
+    fun laVentanaDelLectorSeArmaUnaVezPorEpisodio() {
+        // Android avisa en cada cambio de la lista de lo que suena, decenas de
+        // veces por segundo. Si cada aviso rearmara la ventana, el tope de 3 s no
+        // caducaria nunca y la app se quedaria muda: es lo que paso el 28 de
+        // diciembre, con 1350 avisos mientras hablaba ella misma.
+        val ahora = 20_000L
+        val armada = ahora + 3_000L
+        assertTrue("el primero abre episodio", Sorderas.nuevoEpisodio(armada = false, ahora, lectorHastaMs = 0L))
+        assertFalse(
+            "el segundo, con la ventana viva, no la rearma",
+            Sorderas.nuevoEpisodio(armada = true, ahora + 100L, armada)
+        )
+        assertTrue(
+            "si el tope caduco, se puede armar otra vez",
+            Sorderas.nuevoEpisodio(armada = true, armada, armada)
+        )
+    }
+
+    @Test
+    fun laVozNoDiceNumerosDisparatados() {
+        // "Baja 2350" descontrola a quien afina y no es una instruccion: es un
+        // numero inventado sobre una cuerda que la app ni identifico. Por encima
+        // de medio semitono se dice la accion y nada mas.
+        assertEquals("hacia arriba, solo el verbo", "Baja", Voz.accion(2350.0, Voz.nivel(2350.0)))
+        assertEquals("hacia abajo, tambien", "Sube", Voz.accion(-1890.0, Voz.nivel(-1890.0)))
+        assertEquals(
+            "y el escalon se queda quieto, para no repetir la frase",
+            Voz.TOPE_NUMERO.toInt(),
+            Voz.nivel(2350.0)
+        )
+        assertEquals(
+            "justo en el tope todavia se dice el numero",
+            "Baja cincuenta",
+            Voz.accion(50.0, Voz.nivel(50.0))
+        )
+        assertEquals("los escalones de abajo no cambian", "Sube cinco", Voz.accion(-5.0, Voz.nivel(-5.0)))
+        assertEquals("ni el de cuarenta", "Baja cuarenta", Voz.accion(41.0, Voz.nivel(41.0)))
+    }
+
+    @Test
+    fun elAvisoDeCasiTieneSuPropiaNota() {
+        // "Casi" era el unico aviso que salia con una pulsacion sola y no sonaba.
+        assertEquals("una sola nota, el ritmo que faltaba", 1, Avisos.CASI.size)
+        val nota = Avisos.CASI[0]
+        assertTrue("ninguna nota por debajo de 82,5 ms", nota.ms >= 83)
+        val otras = (Avisos.SUBIR + Avisos.BAJAR + Avisos.AFINADA + Avisos.OCTAVA)
+            .map { it.frecuencia }
+        assertFalse("la nota no se usa en ningun otro aviso", otras.contains(nota.frecuencia))
+        assertTrue("y se puede generar", Sonidos.avisoCasi().isNotEmpty())
+        assertTrue("el aviso dura lo que su nota", Avisos.duracionMs(Avisos.CASI) == nota.ms.toLong())
+    }
+
+    @Test
+    fun unaCuerdaRecortadaNoSeVaAOtraCuerda() {
+        // La entrada a -9 dBFS de su diagnostico viene recortada a tope. Con el
+        // techo de busqueda en la cuerda mas aguda, una lectura por encima de esa
+        // cuerda no puede acabar convertida en otra: antes el plegado de octava
+        // la llevaba a Sol 3.
+        val cuerdas = doubleArrayOf(82.41, 110.0, 146.83, 196.0, 246.94, 329.63)
+        val techo = cuerdas.last() * 1.1
+        val d = Detector(fs, 1, rangoAmplio = true, techoAmplio = techo, cuerdas = cuerdas)
+        val salto = Musica.salto(Musica.ventana(cuerdas.first(), fs))
+        val base = pulsada(329.63, largo(329.63))
+        val recortada = FloatArray(base.size) { (base[it] * 4.0).coerceIn(-1.0, 1.0).toFloat() }
+        var inicio = 0
+        var ultimo: Analisis? = null
+        d.analizar(FloatArray(salto), cuerdas.first())
+        while (inicio + salto <= recortada.size) {
+            val hop = FloatArray(salto)
+            System.arraycopy(recortada, inicio, hop, 0, salto)
+            val a = d.analizar(hop, cuerdas.first())
+            if (a.indiceCuerda >= 0) ultimo = a
+            inicio += salto
+        }
+        assertTrue("tiene que haber lectura", ultimo != null)
+        assertEquals("y es la primera cuerda, no Sol 3", 5, ultimo!!.indiceCuerda)
+    }
 }
