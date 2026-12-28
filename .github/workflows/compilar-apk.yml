@@ -111,13 +111,6 @@ jobs:
           echo "Respaldo comprobado: descifra y coincide byte por byte con la llave."
           sha256sum afinador-llave-de-firma.jks.enc
 
-      - name: Guardar el respaldo de la llave como artefacto
-        uses: actions/upload-artifact@v4
-        with:
-          name: respaldo-llave
-          path: afinador-llave-de-firma.jks.enc
-          if-no-files-found: error
-
       - name: Pruebas que corren sin telefono
         run: gradle --no-daemon testDebugUnitTest
 
@@ -128,13 +121,6 @@ jobs:
             echo "No se genero el APK de release."
             exit 1
           fi
-
-      - name: Guardar el APK como artefacto
-        uses: actions/upload-artifact@v4
-        with:
-          name: apk
-          path: app/build/outputs/apk/release/app-release.apk
-          if-no-files-found: error
 
       - name: Revisar la firma y anotar la huella
         run: |
@@ -172,6 +158,19 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --title "Afinador build $GITHUB_RUN_NUMBER" \
             --notes "APK generado desde el commit $GITHUB_SHA. Huella de la firma SHA-256: $HUELLA. SHA-256 del archivo: $SUM."
+
+      # El respaldo de la llave se guarda al final, después de publicar, y dura
+      # un día. Así, si algún día el almacenamiento de artefactos está lleno, se
+      # pierde el respaldo y no la compilación. La llave de verdad vive en los
+      # secretos del repositorio y este archivo se saca de ahí en cada corrida,
+      # así que el respaldo es una copia cómoda, no la única.
+      - name: Guardar el respaldo de la llave como artefacto
+        uses: actions/upload-artifact@v4
+        with:
+          name: respaldo-llave
+          path: afinador-llave-de-firma.jks.enc
+          retention-days: 1
+          if-no-files-found: warn
 
   # Prueba de arranque en un emulador: comprueba que la app abre sin caerse y
   # que los controles estan. No puede comprobar el sonido ni el microfono de
