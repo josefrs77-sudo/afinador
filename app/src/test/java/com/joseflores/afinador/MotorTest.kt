@@ -615,9 +615,17 @@ class MotorTest {
         assertTrue("el ataque tiene que descartarse", saltosAtaque > 0)
         assertEquals("durante el ataque no hay lectura", 0, lecturasEnAtaque)
         assertTrue("despues del ataque tiene que haber lectura", primeraAfinada > 0)
+        // Antes se exigian 300 ms seguidos dentro de la banda. Ahora basta con dos
+        // lecturas seguidas, asi que "afinada" tiene que llegar en el segundo
+        // cuadro util y no antes: ni en el primero, ni cinco cuadros despues.
+        val saltoMs = (salto * 1000L) / fs
         assertTrue(
-            "no puede declarar afinada antes de 300 ms despues del ataque",
-            primeraAfinada >= finAtaque + Umbral.ESTABLE_MS
+            "afinada no puede llegar en la primera lectura: " + (primeraAfinada - finAtaque) + " ms",
+            primeraAfinada - finAtaque >= saltoMs
+        )
+        assertTrue(
+            "y tiene que llegar enseguida, no 300 ms despues: " + (primeraAfinada - finAtaque) + " ms",
+            primeraAfinada - finAtaque <= saltoMs * 3
         )
     }
 
@@ -1590,5 +1598,78 @@ class MotorTest {
         }
         assertTrue("tiene que haber lectura", ultimo != null)
         assertEquals("y es la primera cuerda, no Sol 3", 5, ultimo!!.indiceCuerda)
+    }
+
+    // --- la estabilidad y la voz (0.9.1)
+
+    /** Una lectura buena de una cuerda, para probar la estabilidad sin senal. */
+    private fun lecturaCerca(cents: Double, rmsEntrada: Double = 0.1, puertaDb: Double = -60.0): Analisis =
+        Analisis(
+            EstadoLectura.CERCA, 110.0, cents, 0.95, 0.05, 110.0, 110.0, 110.0,
+            0.1, rmsEntrada, "ok", 4096, 48000, haySonido = true, puertaDb = puertaDb
+        )
+
+    @Test
+    fun laMedianaSobreviveALaPulsacionYSeCorrigeEnTresLecturas() {
+        // Cada pulsacion borraba la mediana, y las primeras lecturas salian
+        // crudas: la mediana de una lectura es la lectura, tiembla, y cada
+        // salida de la banda ponia el contador de los 300 ms a cero. Ahora se
+        // conserva y solo se borra el aviso.
+        val est = Estabilidad(3.0, 5.0, 300L)
+        var t = 1000L
+        repeat(5) {
+            est.actualizar(lecturaCerca(10.0), t)
+            t += 11L
+        }
+        est.reiniciarAviso()
+        assertEquals(
+            "tras la pulsacion, la mediana vieja sigue mandando",
+            Aviso.ALTA,
+            est.actualizar(lecturaCerca(10.0), t)
+        )
+        assertEquals("con dos nuevas, todavia", Aviso.ALTA, est.actualizar(lecturaCerca(2.0), t + 11L))
+        assertEquals(
+            "con tres nuevas la mediana sigue siendo vieja: hacen falta tres de cinco",
+            Aviso.ALTA,
+            est.actualizar(lecturaCerca(2.0), t + 22L)
+        )
+        val cuarta = est.actualizar(lecturaCerca(2.0), t + 33L)
+        assertTrue(
+            "y con cuatro ya esta dentro de la banda: " + cuarta,
+            cuarta == Aviso.NINGUNO || cuarta == Aviso.AFINADA
+        )
+    }
+
+    @Test
+    fun afinadaConDosLecturasSeguidasDeLaMismaPulsacion() {
+        // Sin esperar los 300 ms: con dos lecturas seguidas dentro de la banda y
+        // el nivel bien sobre la compuerta, ya se declara. Es lo que hacia que
+        // "afinada" llegara tarde o no llegara.
+        val est = Estabilidad(3.0, 5.0, 300L)
+        val primera = est.actualizar(lecturaCerca(2.0), 1000L, pulsacionNueva = true)
+        assertEquals("la primera lectura no declara", Aviso.NINGUNO, primera)
+        val segunda = est.actualizar(lecturaCerca(2.0), 1011L)
+        assertEquals("la segunda si, en 11 ms", Aviso.AFINADA, segunda)
+    }
+
+    @Test
+    fun unaCuerdaMuriedoseNoDeclaraAfinadaPorDosLecturas() {
+        // La condicion del nivel: pegada a la compuerta los cents se van solos, y
+        // ahi no se declara nada por el camino rapido.
+        val est = Estabilidad(3.0, 5.0, 300L)
+        val floja = lecturaCerca(2.0, rmsEntrada = 0.0005, puertaDb = -60.0)
+        est.actualizar(floja, 1000L, pulsacionNueva = true)
+        val segunda = est.actualizar(floja, 1011L)
+        assertEquals("con el nivel por debajo de la compuerta + 6 dB no se declara", Aviso.NINGUNO, segunda)
+        val tercera = est.actualizar(floja, 1022L)
+        assertEquals("y sigue sin declararse", Aviso.NINGUNO, tercera)
+    }
+
+    @Test
+    fun laVozDeUnaPulsacionTieneSuPropioMinimoCorto() {
+        // Ya no espera dos segundos: si el pulso, hay motivo para hablar. Queda
+        // un minimo corto para no encadenar dos frases a medias.
+        assertEquals("600 ms", 600L, Umbral.MINIMO_ENTRE_PULSACIONES_MS)
+        assertTrue("y es menos que el minimo de siempre", Umbral.MINIMO_ENTRE_PULSACIONES_MS < 2000L)
     }
 }

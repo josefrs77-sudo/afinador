@@ -24,10 +24,12 @@ class Estabilidad(
     /** Desde cuando la lectura no es de fiar, para no avisarlo con un cuadro suelto. */
     private var desdeInestableMs = 0L
 
-    private val historial = ArrayDeque<Double>()
+    private var historial = ArrayDeque<Double>()
     private var estado = Aviso.SILENCIO
     private var desdeCerca = 0L
     private var ultimaValida = 0L
+    /** Lecturas seguidas dentro de la banda desde la ultima pulsacion. */
+    private var lecturasDentro = 0
 
     /** Nivel (dBFS) de la lectura con la que se puso el aviso que hay ahora. */
     private var nivelDelAviso = 0.0
@@ -44,12 +46,30 @@ class Estabilidad(
         private set
 
     fun reiniciar() {
+        reiniciarAviso()
         historial.clear()
+    }
+
+    /**
+     * Borra el aviso, el contador de los 300 ms y el nivel de referencia, y
+     * CONSERVA la mediana de cinco.
+     *
+     * Se llama en cada pulsacion. Antes se borraba todo, y eso dejaba las
+     * primeras lecturas de cada pulsacion sin filtrar: la mediana de una sola
+     * lectura es la lectura cruda, tiembla, y cada vez que se salia de la banda
+     * ponia el contador de los 300 ms a cero (ver [actualizar]). Por eso
+     * "afinada" tardaba o no llegaba, aunque la cuerda durase segundos.
+     *
+     * La mediana no puede arrastrar lecturas de otra cuerda: cuando la cuerda
+     * cambia, la app arma una Estabilidad nueva y vacia.
+     */
+    fun reiniciarAviso() {
         estado = Aviso.SILENCIO
         desdeCerca = 0L
         desdeInestableMs = 0L
         ultimaValida = 0L
         nivelDelAviso = 0.0
+        lecturasDentro = 0
     }
 
     /** Deja el aviso en NUEVO y se acuerda del nivel que lo puso. */
@@ -59,7 +79,8 @@ class Estabilidad(
         return nuevo
     }
 
-    fun actualizar(a: Analisis, ahoraMs: Long): Aviso {
+    fun actualizar(a: Analisis, ahoraMs: Long, pulsacionNueva: Boolean = false): Aviso {
+        if (pulsacionNueva) lecturasDentro = 0
         if (a.estado == EstadoLectura.SILENCIO || (ultimaValida > 0L && ahoraMs - ultimaValida > 1500L)) {
             reiniciar()
             return Aviso.SILENCIO
@@ -97,6 +118,19 @@ class Estabilidad(
 
         if (abs(cents) <= bandaEntra) {
             if (desdeCerca == 0L) desdeCerca = ahoraMs
+            lecturasDentro++
+            // Camino rapido: dos lecturas seguidas dentro de la banda y con el
+            // nivel bien sobre la compuerta. Sin esperar los 300 ms, que es lo
+            // que hacia que "afinada" llegara tarde o no llegara. Las dos
+            // lecturas son la de ahora y la anterior, y la mediana conservada
+            // (que ya incluye la pulsacion anterior) es la tercera opinion.
+            //
+            // El nivel importa: una cuerda muriendose pegada a la compuerta da
+            // cents que se van solos, y ahi no se declara nada.
+            val nivelBueno = !nivelDb.isNaN() && nivelDb - a.puertaDb >= Umbral.PULSACION_DB_MINIMO
+            if (nivelBueno && lecturasDentro >= 2) {
+                return fijar(Aviso.AFINADA, nivelDb)
+            }
             if (ahoraMs - desdeCerca >= sostenidoMs) {
                 return fijar(Aviso.AFINADA, nivelDb)
             }
@@ -104,6 +138,7 @@ class Estabilidad(
         }
 
         desdeCerca = 0L
+        lecturasDentro = 0
         return fijar(if (cents < 0.0) Aviso.BAJA else Aviso.ALTA, nivelDb)
     }
 }

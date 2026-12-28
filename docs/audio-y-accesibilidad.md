@@ -1031,3 +1031,56 @@ timbre que los otros cuatro (`Avisos.CASI`, `Sonidos.avisoCasi`). Una nota y no
 dos ni tres: lo que más separa dos avisos es cuántas notas lleva cada uno. Con
 1, 2, 2, 3 y 3 quedan cinco ritmos distintos, y la nota no se usa en ningún otro
 aviso.
+
+## 22. La 0.9.1, escrita y sin compilar: la estabilidad del "afinado"
+
+José probó la 0.9.0 el 28 de diciembre: "es muy inestable: de repente sube, baja,
+y dura para decirme si la cuerda está afinada o no". Y lo notó más con el lector
+de pantalla desactivado, así que no era el lector. Esto está escrito y probado en
+local; falta su orden para compilarlo.
+
+### 22.1 La mediana ya no se tira en cada pulsación
+
+**Qué es.** `Estabilidad.reiniciar()` borraba el historial de cinco lecturas en
+cada ataque, así que las primeras lecturas de cada pulsación salían sin filtrar:
+la mediana de una sola lectura es la lectura cruda.
+
+**Qué cambia aquí.** Se parte en dos: `reiniciarAviso()` borra el aviso, el
+contador de los 300 ms y el nivel de referencia, y conserva el historial. Se
+llama en el ataque. La `reiniciar()` completa se queda para cuando cambia la
+cuerda o se acaba la escucha.
+
+**Riesgo medido.** El historial no puede arrastrar lecturas de otra cuerda,
+porque al cambiar la cuerda se arma una Estabilidad nueva y vacía. Girando la
+clavija sin cambiar de cuerda, la mediana se corrige en tres lecturas: 32 ms en
+La 2 y arriba, 64 ms en Mi 2.
+
+### 22.2 "Afinada" con dos lecturas seguidas, no con 300 ms
+
+**Qué es.** El contador de los 300 ms se ponía a cero cada vez que la mediana se
+salía de la banda (`Estabilidad.kt`, `desdeCerca = 0`). Con la mediana recién
+reiniciada, eso pasaba a cada rato: no es que la cuerda se muriera, es que el
+contador volvía a empezar.
+
+**Qué cambia aquí.** Si hay dos lecturas seguidas dentro de la banda y el nivel
+está 6 dB sobre la compuerta, se declara afinada sin esperar. Con las cuatro
+condiciones: lectura CERCA y no FUERA; nivel 6 dB sobre la compuerta; la mediana
+conservada también dentro de la banda; y solo dentro de la misma pulsación.
+
+**Números.** El "afinada" pasa de 461-492 ms después de pulsar a 161-192 ms. Los
+300 ms eran alcanzables (14 a 28 lecturas por pulsación en guitarra, 7 en el bajo
+grave): lo que fallaba era el reinicio, no el tiempo.
+
+### 22.3 La marca de pulsación llega a la cuerda
+
+`notaEstable.actualizar(...)` recibía `a.pulsacion`, que solo es cierto en el
+cuadro del golpe, y ese cuadro vuelve antes de llegar ahí. Ahora recibe el relevo
+`pulsacionPendiente`, el mismo que ya usa el anuncio: una pulsación nueva sí
+puede cambiar la cuerda de la pantalla.
+
+### 22.4 La voz de una pulsación no espera dos segundos
+
+Antes de esto, la voz tenía un mínimo de 2000 ms entre frases. Con el aviso en
+cada pulsación, ese mínimo dejaba sin voz a la mitad de las pulsaciones. Ahora la
+voz de una pulsación solo espera `Umbral.MINIMO_ENTRE_PULSACIONES_MS` (600 ms),
+lo justo para no cortar una frase a medias y encadenar dos que no se entienden.

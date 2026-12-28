@@ -135,6 +135,17 @@ object Umbral {
     const val COLA_SORDERA_MS = 150L
 
     /**
+     * Lo minimo entre dos frases seguidas de la voz.
+     *
+     * Una frase corta tarda en decirse unos 600 ms. Si se empieza otra antes, la
+     * anterior se corta a medias y no se entiende ninguna: con pulsaciones muy
+     * seguidas eso es peor que decir solo la ultima. Antes habia 2000 ms para
+     * todo, y con el aviso en cada pulsacion ese minimo dejaba sin voz a la
+     * mitad de las pulsaciones.
+     */
+    const val MINIMO_ENTRE_PULSACIONES_MS = 600L
+
+    /**
      * Cuanto puede caer el nivel respecto al que puso el aviso de ahora antes de
      * dejar de creerle a la lectura.
      *

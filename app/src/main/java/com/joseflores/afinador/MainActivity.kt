@@ -893,8 +893,10 @@ class MainActivity : ComponentActivity() {
         }
         if (a.enAtaque) {
             // Todavia es el ataque del pulso: no hay lectura, y el contador de
-            // los 300 ms arranca despues del ataque, no antes.
-            reiniciarEstabilidad = true
+            // los 300 ms arranca despues del ataque, no antes. La mediana se
+            // conserva: tirarla dejaba las primeras lecturas sin filtrar.
+            estabilidadAuto?.reiniciarAviso()
+            ultimoAvisoEmitido = Aviso.SILENCIO
             afinadaDicha = false
             ultimoNivelFino = -1
             return
@@ -904,6 +906,10 @@ class MainActivity : ComponentActivity() {
             reiniciarEstabilidad = false
             ultimoAvisoEmitido = Aviso.SILENCIO
         }
+        // La pulsacion se recoge aqui y se borra: la pidio esta lectura. Se usa
+        // para la cuerda (notaEstable), para el aviso y para el registro.
+        val dePulsacion = pulsacionPendiente
+        pulsacionPendiente = false
 
         if (a.f0 <= 0.0 || a.estado == EstadoLectura.SILENCIO) {
             ultimoCentsAuto = 0.0
@@ -933,7 +939,7 @@ class MainActivity : ComponentActivity() {
         // La cuerda no cambia por un cuadro suelto, y menos si la que aparece es
         // un armonico de la que venia sonando.
         val sostenida = notaEstable.actualizar(
-            ahora / 1000.0, propuesta, Musica.objetivo(candidata.midi, estado.escucha), a.pulsacion
+            ahora / 1000.0, propuesta, Musica.objetivo(candidata.midi, estado.escucha), dePulsacion
         )
         val indice = if (cuerdaFijada >= 0) cuerdaFijada else (sostenida ?: return)
         val cuerda = estado.afinacion.cuerdas.getOrNull(indice) ?: return
@@ -979,7 +985,7 @@ class MainActivity : ComponentActivity() {
         }
         val para = a.copy(estado = estadoLectura, cents = cents)
         val est = estabilidadAuto ?: return
-        val aviso = est.actualizar(para, ahora)
+        val aviso = est.actualizar(para, ahora, pulsacionNueva = dePulsacion)
         diagnostico.anotar(para, objetivoCuerda, aviso, ahora, lectorArmado = ahora < lectorHastaMs, recorte = d.recorteUltimo)
 
         val cambio = aviso != ultimoAvisoEmitido
@@ -1011,9 +1017,6 @@ class MainActivity : ComponentActivity() {
             }
         }
         val detalle = String.format(Locale.US, "%+.0f cents, %.1f Hz", cents, f0Mostrada)
-        // La pulsacion se recoge aqui y se borra: la pidio esta lectura.
-        val dePulsacion = pulsacionPendiente
-        pulsacionPendiente = false
         runOnUiThread {
             estado = estado.copy(aviso = aviso, cents = cents, detalle = detalle, mensaje = mensajeAuto(aviso))
             ultimoCambioDeEstadoMs = ahora
@@ -1168,9 +1171,12 @@ class MainActivity : ComponentActivity() {
             reiniciarEstabilidad = true
             return
         }
-        // Ataque del pulso: los primeros 150 ms no son la cuerda.
+        // Ataque del pulso: los primeros 150 ms no son la cuerda. La mediana se
+        // conserva, igual que en el modo automatico.
         if (a.enAtaque) {
-            reiniciarEstabilidad = true
+            e.reiniciarAviso()
+            ultimoAviso = Aviso.SILENCIO
+            ultimoAvisoEmitido = Aviso.SILENCIO
             return
         }
         if (reiniciarEstabilidad) {
@@ -1179,8 +1185,11 @@ class MainActivity : ComponentActivity() {
             reiniciarEstabilidad = false
             ultimoAviso = Aviso.SILENCIO
         }
+        // La pulsacion se recoge aqui y se borra: la pidio esta lectura.
+        val dePulsacion = pulsacionPendiente
+        pulsacionPendiente = false
 
-        val aviso = e.actualizar(a, ahora)
+        val aviso = e.actualizar(a, ahora, pulsacionNueva = dePulsacion)
         contador++
         if (aviso != ultimoAviso || contador % 40 == 0) {
             diagnostico.anotar(a, objetivo, aviso, ahora, lectorArmado = ahora < lectorHastaMs, recorte = d.recorteUltimo)
@@ -1206,9 +1215,6 @@ class MainActivity : ComponentActivity() {
         }
         val cambio = aviso != ultimoAvisoEmitido
         if (cambio) ultimoAvisoEmitido = aviso
-        // La pulsacion se recoge aqui y se borra: la pidio esta lectura.
-        val dePulsacion = pulsacionPendiente
-        pulsacionPendiente = false
         runOnUiThread {
             estado = estado.copy(aviso = aviso, mensaje = mensaje, detalle = detalle, cents = if (a.f0 > 0) Musica.cents(a.f0, objetivo) else 0.0)
             ultimoCambioDeEstadoMs = ahora
@@ -1404,7 +1410,11 @@ class MainActivity : ComponentActivity() {
      */
     private fun decirDePulsacion(texto: String, activo: Boolean): Boolean {
         if (texto.isEmpty() || !activo || !vozLista) return false
-        if (!Sorderas.puedeHablar(System.currentTimeMillis(), lectorHastaMs)) {
+        val ahora = System.currentTimeMillis()
+        // Sin el minimo de dos segundos: si el pulso, ya hay motivo para hablar.
+        // Queda un minimo corto, solo para no encadenar dos frases a medias.
+        if (ahora - ultimaVozMs < Umbral.MINIMO_ENTRE_PULSACIONES_MS) return false
+        if (!Sorderas.puedeHablar(ahora, lectorHastaMs)) {
             vozPendiente.guardar(texto)
             return false
         }
