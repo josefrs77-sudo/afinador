@@ -170,7 +170,12 @@ class Detector(
         // descarta solo cuando de verdad hubo un pulso: los primeros
         // milisegundos no son la cuerda, son el dedo y el tono que arranca alto
         // porque la cuerda estirada tiene mas tension.
-        val pulsacion = haySonido && rmsEntrada > Umbral.PULSACION_VECES * envolvente
+        //
+        // Y ademas del salto tiene que quedar PULSACION_DB_MINIMO sobre la
+        // compuerta: un golpe que apenas la cruza no es una cuerda pulsada.
+        val pulsacion = haySonido &&
+            rmsEntrada > Umbral.PULSACION_VECES * envolvente &&
+            nivelDb - puertaDb >= Umbral.PULSACION_DB_MINIMO
         val k = if (dt > 0.0) 1.0 - kotlin.math.exp(-dt / Umbral.PULSACION_ENVOLVENTE_S) else 1.0
         envolvente = if (envolvente <= 0.0) rmsEntrada else envolvente + (rmsEntrada - envolvente) * k
         if (pulsacion && !esperandoAtaque) {

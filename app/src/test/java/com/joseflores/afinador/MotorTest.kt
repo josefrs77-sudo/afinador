@@ -362,7 +362,10 @@ class MotorTest {
         assertEquals(5, Voz.nivel(7.0))
         assertEquals(4, Voz.nivel(4.6))
         assertEquals("dentro de la ventana no hay numero", 0, Voz.nivel(Umbral.AFINADA - 0.1))
-        assertEquals("justo fuera de la ventana ya hay numero", 2, Voz.nivel(Umbral.AFINADA + 0.1))
+        assertTrue(
+            "justo fuera de la ventana ya hay numero",
+            Voz.nivel(Umbral.AFINADA + 0.1) > 0
+        )
         assertEquals("Cuarenta", Voz.palabra(40))
         assertEquals("Quince", Voz.palabra(15))
         assertEquals("Afinada", Voz.palabra(0))
@@ -654,57 +657,66 @@ class MotorTest {
         assertEquals(Aviso.AFINADA, e.actualizar(lectura(1.4, a2), t + 50))
         assertEquals(Aviso.AFINADA, e.actualizar(lectura(2.9, a2), t + 100))
         assertEquals("dentro de 3 cents sigue afinada", Aviso.AFINADA, e.actualizar(lectura(2.9, a2), t + 150))
+        // Con la salida dos cents arriba del umbral, 4.5 todavia no la saca.
+        assertEquals("hasta 5 cents sigue afinada", Aviso.AFINADA, e.actualizar(lectura(4.5, a2), t + 200))
     }
 
     @Test
-    fun elModoPrecisoExigeMasYLaSalidaVaUnCentArriba() {
+    fun elUmbralEsUnNumeroYLaSalidaVaDosCentsArriba() {
+        // Un solo numero, de fabrica 3, que cada musico sube o baja. La salida
+        // de la histeresis se calcula: siempre dos cents arriba.
         val a2 = Musica.frecuencia(45)
         try {
-            Umbral.precision = Precision.NORMAL
-            assertEquals("normal entra con dos", 2.0, Musica.bandaEntra(a2), 0.001)
-            assertEquals("normal sale con tres", 3.0, Musica.bandaSale(a2), 0.001)
-            Umbral.precision = Precision.PRECISO
-            assertEquals("preciso entra con uno", 1.0, Musica.bandaEntra(a2), 0.001)
-            assertEquals("preciso sale con dos", 2.0, Musica.bandaSale(a2), 0.001)
-            // La salida no se escribe aparte: se calcula, y siempre va un cent arriba.
-            for (p in Precision.values()) {
-                assertEquals("la salida va un cent arriba de la entrada", p.afinada + 1.0, p.salir, 0.0001)
+            Umbral.afinadoCents = 3
+            assertEquals("de fabrica entra con tres", 3.0, Musica.bandaEntra(a2), 0.001)
+            assertEquals("y sale con cinco", 5.0, Musica.bandaSale(a2), 0.001)
+            Umbral.afinadoCents = 1
+            assertEquals("a uno entra con uno", 1.0, Musica.bandaEntra(a2), 0.001)
+            assertEquals("y sale con tres", 3.0, Musica.bandaSale(a2), 0.001)
+            Umbral.afinadoCents = 10
+            assertEquals("a diez entra con diez", 10.0, Musica.bandaEntra(a2), 0.001)
+            assertEquals("y sale con doce", 12.0, Musica.bandaSale(a2), 0.001)
+            for (n in Umbral.AFINADO_MINIMO..Umbral.AFINADO_MAXIMO) {
+                Umbral.afinadoCents = n
+                assertEquals("la salida va dos arriba de la entrada", n + 2.0, Umbral.SALIR, 0.0001)
+                assertEquals("y la entrada es el numero", n.toDouble(), Umbral.AFINADA, 0.0001)
             }
-            // Ni la estabilidad ni el ataque dependen del modo.
+            // Ni la estabilidad ni el ataque dependen del numero.
             assertEquals(300L, Musica.sostenidoMs(a2))
             assertEquals(300L, Umbral.ESTABLE_MS)
             assertEquals(150L, Umbral.ATAQUE_MS)
-            // Y el predeterminado es Normal.
-            assertEquals(Precision.NORMAL, Precision.NORMAL.siguiente().siguiente())
+            assertEquals("de fabrica es tres", 3, Umbral.AFINADO_DE_FABRICA)
+            assertEquals("el rango es de uno a diez", 1, Umbral.AFINADO_MINIMO)
+            assertEquals(10, Umbral.AFINADO_MAXIMO)
         } finally {
-            Umbral.precision = Precision.NORMAL
+            Umbral.afinadoCents = Umbral.AFINADO_DE_FABRICA
         }
     }
 
     @Test
-    fun laVozLlegaADosYAUnoEnElModoPreciso() {
+    fun laVozLlegaADosYAUnoConElUmbralEnUno() {
+        // La voz no cambia de vocabulario: sigue contando los cents que faltan
+        // hasta el umbral que haya puesto el musico.
         try {
-            Umbral.precision = Precision.NORMAL
-            // En normal la cuenta termina en tres antes de "Afinada".
+            Umbral.afinadoCents = 3
             assertEquals(3, Voz.nivel(3.4))
             assertEquals(0, Voz.nivel(1.4))
-            Umbral.precision = Precision.PRECISO
-            // En preciso llega a dos y a uno.
+            Umbral.afinadoCents = 1
             assertEquals(2, Voz.nivel(2.4))
             assertEquals(1, Voz.nivel(1.4))
             assertEquals("dentro de la ventana no hay numero", 0, Voz.nivel(1.0))
             assertEquals("Sube dos", Voz.accion(-2.4, Voz.nivel(-2.4)))
             assertEquals("Baja uno", Voz.accion(1.4, Voz.nivel(1.4)))
         } finally {
-            Umbral.precision = Precision.NORMAL
+            Umbral.afinadoCents = Umbral.AFINADO_DE_FABRICA
         }
     }
 
     @Test
-    fun enModoPrecisoNoDeclaraAfinadaFueraDeUnCent() {
+    fun conElUmbralEnUnoNoDeclaraAfinadaFueraDeUnCent() {
         val a2 = Musica.frecuencia(45)
         try {
-            Umbral.precision = Precision.PRECISO
+            Umbral.afinadoCents = 1
             val fuera = Estabilidad(Musica.bandaEntra(a2), Musica.bandaSale(a2), Musica.sostenidoMs(a2))
             var t = 1000L
             var aviso = Aviso.NINGUNO
@@ -716,7 +728,7 @@ class MotorTest {
             repeat(10) { aviso2 = dentro.actualizar(lectura(0.4, a2), t2); t2 += 50 }
             assertEquals("dentro de un cent si", Aviso.AFINADA, aviso2)
         } finally {
-            Umbral.precision = Precision.NORMAL
+            Umbral.afinadoCents = Umbral.AFINADO_DE_FABRICA
         }
     }
 
@@ -773,18 +785,18 @@ class MotorTest {
     @Test
     fun elAjusteDeEscuchaNoTocaElUmbral() {
         try {
-            for (p in Precision.values()) {
-                Umbral.precision = p
+            for (n in Umbral.AFINADO_MINIMO..Umbral.AFINADO_MAXIMO) {
+                Umbral.afinadoCents = n
                 for (e in Escucha.values()) {
-                    assertEquals("la banda no depende de la escucha", p.afinada, Musica.bandaEntra(Musica.objetivo(45, e)), 0.0001)
-                    assertEquals("la salida tampoco", p.salir, Musica.bandaSale(Musica.objetivo(45, e)), 0.0001)
+                    assertEquals("la banda no depende de la escucha", n.toDouble(), Musica.bandaEntra(Musica.objetivo(45, e)), 0.0001)
+                    assertEquals("la salida tampoco", n + 2.0, Musica.bandaSale(Musica.objetivo(45, e)), 0.0001)
                 }
             }
-            Umbral.precision = Precision.NORMAL
+            Umbral.afinadoCents = Umbral.AFINADO_DE_FABRICA
             assertEquals("los 300 ms son los mismos", 300L, Musica.sostenidoMs(Musica.objetivo(45, Escucha.ARMONICO)))
             assertEquals("y el ataque tambien", 150L, Umbral.ATAQUE_MS)
         } finally {
-            Umbral.precision = Precision.NORMAL
+            Umbral.afinadoCents = Umbral.AFINADO_DE_FABRICA
         }
     }
 
@@ -1199,27 +1211,46 @@ class MotorTest {
     }
 
     @Test
-    fun elAnalisisNoSeDetieneMientrasHablaElLector() {
-        // El lector de pantalla hablando no puede apagar el analisis: solo la
-        // voz. Antes habia una sola sordera y el lector dejaba la app sorda 10 s
-        // cada vez, que es lo que se sentia como "los avisos no suenan".
+    fun elPitidoPropioNoParaElAnalisisYElLectorSoloCallaLaVoz() {
+        // La app ya no se ensordece con su propia voz: antes ponia una espera del
+        // largo de la frase, y con el lector hablando cada pocos segundos el
+        // analisis se quedaba parado. Eso es lo que se sentia como "los avisos
+        // no suenan" y como que la app se queda muda.
         val ahora = 10_000L
-        val lectorHablando = ahora + 2_500L
-        assertTrue(
-            "se sigue analizando aunque el lector hable",
-            Sorderas.puedeAnalizar(ahora, sorderaPropiaHastaMs = 0L)
+        val pitidoSonando = ahora + 200L
+        assertFalse(
+            "con el pitido propio sonando no se anuncia nada",
+            Sorderas.puedeSonar(ahora, pitidoSonando)
         )
+        assertTrue(
+            "en cuanto el pitido calla, se vuelve a anunciar",
+            Sorderas.puedeSonar(pitidoSonando, pitidoSonando)
+        )
+        assertFalse(
+            "un cambio de estado no se anuncia encima de la voz de la app",
+            Sorderas.puedeAnunciar(ahora, sonidoPropioHastaMs = 0L, vozPropia = true)
+        )
+        assertTrue(
+            "con la app callada, el cambio si se anuncia",
+            Sorderas.puedeAnunciar(ahora, sonidoPropioHastaMs = 0L, vozPropia = false)
+        )
+        assertFalse(
+            "y tampoco suena mientras dura el pitido",
+            Sorderas.puedeAnunciar(ahora, pitidoSonando, vozPropia = false)
+        )
+
+        val lectorHablando = ahora + 2_500L
         assertFalse(
             "la voz espera a que el lector calle",
-            Sorderas.puedeHablar(ahora, sorderaPropiaHastaMs = 0L, lectorHastaMs = lectorHablando)
-        )
-        assertFalse(
-            "y tambien espera a que la app misma calle",
-            Sorderas.puedeHablar(ahora, sorderaPropiaHastaMs = ahora + 500L, lectorHastaMs = 0L)
+            Sorderas.puedeHablar(ahora, lectorHastaMs = lectorHablando)
         )
         assertTrue(
             "en cuanto el lector calla, la voz vuelve sin plazo",
-            Sorderas.puedeHablar(lectorHablando, sorderaPropiaHastaMs = 0L, lectorHastaMs = lectorHablando)
+            Sorderas.puedeHablar(lectorHablando, lectorHastaMs = lectorHablando)
+        )
+        assertTrue(
+            "la voz ya no espera a la app: no queda sordera propia que la calle",
+            Sorderas.puedeHablar(ahora, lectorHastaMs = 0L)
         )
         assertEquals("el tope del lector es la red de seguridad", 3000L, Sorderas.TOPE_LECTOR_MS)
 
@@ -1438,5 +1469,45 @@ class MotorTest {
         val linea = SeisCuerdas.linea(d)
         assertTrue("dice cual creyo la app", linea.contains("la app creyó Sol 3"))
         assertTrue("y por que no sono", linea.contains("no sonó: no cambió el estado"))
+    }
+
+    @Test
+    fun unGolpeQueApenasCruzaLaCompuertaNoCuentaComoPulsacion() {
+        // Un portazo cruza la compuerta y salta sobre la envolvente de un cuarto
+        // callado: antes eso se anunciaba como si fuera una cuerda, y la app
+        // decia "Sube treinta" con el instrumento en la mano. Ahora la pulsacion
+        // tiene que quedar Umbral.PULSACION_DB_MINIMO sobre la compuerta.
+        val objetivo = Musica.frecuencia(45)
+        val d = Detector(fs, 1)
+        val ventana = Musica.ventana(objetivo, fs)
+        val salto = Musica.salto(ventana)
+
+        // 1) Cuarto callado: se aprende el piso (hacen falta 0,5 s de fondo).
+        var ultimo = d.analizar(FloatArray(salto), objetivo)
+        repeat(60) { i -> ultimo = d.analizar(ruido(salto, 0.0002, i + 1), objetivo) }
+        val compuerta = ultimo.puertaDb
+        assertTrue("la compuerta tiene que estar aprendida, y es " + compuerta, compuerta < -40.0)
+
+        // 2) Un golpe 3 dB sobre la compuerta: la cruza, pero no es una cuerda.
+        val rmsFlojo = 10.0.pow((compuerta + 3.0) / 20.0)
+        val flojo = ruido(salto, rmsFlojo * sqrt(3.0), 91)
+        var suma = 0.0
+        for (v in flojo) suma += v.toDouble() * v.toDouble()
+        val nivelFlojo = PisoRuido.nivelDb(sqrt(suma / flojo.size))
+        val a1 = d.analizar(flojo, objetivo)
+        assertTrue("el golpe si cruza la compuerta", a1.haySonido)
+        assertTrue(
+            "el golpe queda a " + (nivelFlojo - compuerta) + " dB, menos de los " +
+                Umbral.PULSACION_DB_MINIMO + " que pide una pulsacion",
+            nivelFlojo - compuerta < Umbral.PULSACION_DB_MINIMO
+        )
+        assertFalse("por eso no cuenta como pulsacion, y no se anuncia", a1.pulsacion)
+
+        // 3) Una cuerda pulsada de verdad si cuenta.
+        val cuerda = pulsada(objetivo, largo(objetivo))
+        val primer = FloatArray(salto)
+        System.arraycopy(cuerda, 0, primer, 0, salto)
+        val a2 = d.analizar(primer, objetivo)
+        assertTrue("una cuerda pulsada si es una pulsacion", a2.pulsacion)
     }
 }

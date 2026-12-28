@@ -1,21 +1,27 @@
 package com.joseflores.afinador
 
 /**
- * Las dos esperas de la app, separadas a proposito.
+ * Las esperas de la app, separadas a proposito.
  *
- * Sordera propia: mientras la app misma suena (su voz o sus avisos), el
- * microfono la oiria y volveria a decidir sobre su propio sonido. Esa espera
- * dura lo que dura el sonido y nada mas.
+ * Sonido propio: mientras la app misma suena (sus pitidos), el microfono la
+ * oiria y volveria a decidir sobre su propio sonido. Esa espera dura lo que dura
+ * el pitido y nada mas, y NO para el analisis: la pantalla se sigue pintando y
+ * las lecturas se siguen midiendo. Lo unico que se calla es el aviso.
+ *
+ * Voz propia: mientras la app esta hablando, un cambio de estado que no venga de
+ * una pulsacion nueva no se anuncia, para no contestarse a si misma. Una
+ * pulsacion si manda: calla lo que se estaba diciendo y dice lo suyo.
  *
  * Lector: cuando otra app habla por el altavoz (el lector de pantalla), el
  * microfono tambien la oye, pero eso NO es razon para dejar de analizar ni para
  * dejar de pintar la pantalla: solo para que la voz del afinador no hable encima
  * del lector. En cuanto el lector calla, la voz vuelve, sin plazo.
  *
- * Antes habia una sola sordera que lo apagaba todo: con el lector hablando cada
- * pocos segundos, la app se quedaba 10 s sin analizar y sin avisar, y eso se
- * sentia como "los sonidos a veces no suenan". Estas dos funciones son la regla,
- * en un solo sitio y sin Android, para poder probarlas.
+ * Antes habia una sola sordera que lo apagaba todo, y ademas la ponia la propia
+ * voz con el largo de la frase: con el lector hablando cada pocos segundos, la
+ * app se quedaba segundos sin analizar y sin avisar, y eso se sentia como "los
+ * sonidos a veces no suenan" y como que la app se quedaba muda. Estas funciones
+ * son la regla, en un solo sitio y sin Android, para poder probarlas.
  */
 object Sorderas {
 
@@ -26,8 +32,27 @@ object Sorderas {
      */
     const val TOPE_LECTOR_MS = 3000L
 
-    /** Se puede analizar salvo que la app misma este sonando. */
-    fun puedeAnalizar(ahoraMs: Long, sorderaPropiaHastaMs: Long): Boolean = ahoraMs >= sorderaPropiaHastaMs
+    /**
+     * Se puede sonar salvo que la app misma este sonando un pitido.
+     *
+     * Ojo: esto no apaga el analisis. El detector sigue midiendo y la pantalla
+     * sigue pintando mientras dura el pitido; lo que espera es el aviso.
+     */
+    fun puedeSonar(ahoraMs: Long, sonidoPropioHastaMs: Long): Boolean = ahoraMs >= sonidoPropioHastaMs
+
+    /**
+     * Un cambio de estado que no viene de una pulsacion nueva se anuncia solo si
+     * la app no esta sonando ni hablando: si se anunciara lo que ella misma
+     * acaba de decir, se contestaria sola.
+     *
+     * Una pulsacion no pasa por aqui: esa se anuncia siempre, porque la pidio la
+     * persona, y su voz calla la anterior.
+     */
+    fun puedeAnunciar(ahoraMs: Long, sonidoPropioHastaMs: Long, vozPropia: Boolean): Boolean =
+        puedeSonar(ahoraMs, sonidoPropioHastaMs) && !vozPropia
+
+    /** La voz espera a que el lector calle. La sordera propia ya no la calla. */
+    fun puedeHablar(ahoraMs: Long, lectorHastaMs: Long): Boolean = ahoraMs >= lectorHastaMs
 
     /**
      * Armar la ventana del lector cuando aparece audio de accesibilidad.
@@ -37,10 +62,6 @@ object Sorderas {
      * al afinador callado detras de cada frase suya.
      */
     fun armarLector(sonandoOtro: Boolean, appHablando: Boolean): Boolean = sonandoOtro && !appHablando
-
-    /** La voz espera tambien a que el lector calle. */
-    fun puedeHablar(ahoraMs: Long, sorderaPropiaHastaMs: Long, lectorHastaMs: Long): Boolean =
-        ahoraMs >= sorderaPropiaHastaMs && ahoraMs >= lectorHastaMs
 
     /**
      * Lo que la voz no pudo decir porque el lector estaba hablando.

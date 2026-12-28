@@ -7,15 +7,34 @@ import android.content.Context
  *
  * Un ajuste que se pierde obliga a volver a ponerlo cada vez, y eso es trabajo
  * para el usuario. Se guardan en el telefono y se leen al arrancar; la primera
- * vez valen los predeterminados: Normal, Cuerda al aire y Normal.
+ * vez valen los predeterminados: afinado a 3 cents, cuerda al aire y sensibilidad
+ * normal.
  */
 class Ajustes(contexto: Context) {
 
     private val prefs = contexto.getSharedPreferences("afinador-ajustes", Context.MODE_PRIVATE)
 
-    var precision: Precision
-        get() = valor(prefs.getString(CLAVE_PRECISION, null), Precision.NORMAL)
-        set(v) { prefs.edit().putString(CLAVE_PRECISION, v.name).apply() }
+    /**
+     * A partir de cuantos cents se considera afinada.
+     *
+     * Antes habia dos modos con nombre (Normal y Preciso). Si el telefono tiene
+     * guardado uno de esos, se traduce sin perder nada: Preciso era 1 cent y
+     * Normal 3, que es el valor de fabrica de ahora.
+     */
+    var afinadoCents: Int
+        get() {
+            if (prefs.contains(CLAVE_AFINADO)) {
+                return prefs.getInt(CLAVE_AFINADO, Umbral.AFINADO_DE_FABRICA)
+                    .coerceIn(Umbral.AFINADO_MINIMO, Umbral.AFINADO_MAXIMO)
+            }
+            val viejo = prefs.getString(CLAVE_PRECISION, null)
+            return if (viejo == "PRECISO") 1 else Umbral.AFINADO_DE_FABRICA
+        }
+        set(v) {
+            prefs.edit()
+                .putInt(CLAVE_AFINADO, v.coerceIn(Umbral.AFINADO_MINIMO, Umbral.AFINADO_MAXIMO))
+                .apply()
+        }
 
     var escucha: Escucha
         get() = valor(prefs.getString(CLAVE_ESCUCHA, null), Escucha.AL_AIR)
@@ -64,7 +83,9 @@ class Ajustes(contexto: Context) {
     }
 
     private companion object {
+        /** Vieja clave del modo con nombre: solo se lee para migrar. */
         const val CLAVE_PRECISION = "precision"
+        const val CLAVE_AFINADO = "afinadoCents"
         const val CLAVE_ESCUCHA = "escucha"
         const val CLAVE_SENSIBILIDAD = "sensibilidad"
         const val CLAVE_FUENTE = "fuente"

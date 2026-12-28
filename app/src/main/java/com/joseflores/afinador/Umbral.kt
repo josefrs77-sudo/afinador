@@ -2,8 +2,8 @@ package com.joseflores.afinador
 
 /**
  * Cuando se declara que la cuerda esta afinada. Los numeros viven aqui y
- * cambian todo (el estado, la histeresis y la voz) cuando se cambia el modo de
- * [Precision].
+ * cambian todo (el estado, la histeresis y la voz) cuando se cambia el ajuste
+ * [afinadoCents].
  *
  * Por que +-2: el estandar de la industria son +-3 cents, los afinadores de
  * pedal +-1 y los de estrobo +-0.1. El oido distingue unos 5 cents en una nota
@@ -18,11 +18,28 @@ package com.joseflores.afinador
 object Umbral {
 
     /**
-     * El modo en uso. Arranca en [Precision.NORMAL]: quien no configure nada
-     * tiene lo razonable. La pantalla de opciones lo cambia con un toque.
+     * A partir de cuantos cents se considera afinada.
+     *
+     * De fabrica 3, que es lo que usan los afinadores publicados (Intoniva 3,
+     * chromatic-tuner 4, GuitarTuner 5). El margen de salida es siempre dos
+     * cents mas: entra a N y no se sale hasta N + 2, para que la pantalla y la
+     * voz no parpadeen con cualquier vibracion.
+     *
+     * Jose lo pidio asi: un solo numero que cada musico pone a su gusto, y que
+     * los cents se sigan viendo para poder bajar a 2, a 1 o a 0 aunque la app
+     * ya lo marque afinado.
      */
     @Volatile
-    var precision: Precision = Precision.NORMAL
+    var afinadoCents: Int = AFINADO_DE_FABRICA
+
+    /** De fabrica: lo que usan los afinadores publicados. */
+    const val AFINADO_DE_FABRICA = 3
+    /** Por debajo de 1 cent se esta en el error del propio microfono del telefono. */
+    const val AFINADO_MINIMO = 1
+    /** Por encima de 10 cents ningun afinador publicado considera afinada una nota. */
+    const val AFINADO_MAXIMO = 10
+    /** Lo que hay que pasarse por encima del umbral para dejar de estar afinada. */
+    const val MARGEN_SALIDA = 2.0
 
     /**
      * Cuanta senal se le pide al microfono. Cambia el piso de ruido del
@@ -31,11 +48,11 @@ object Umbral {
     @Volatile
     var sensibilidad: Sensibilidad = Sensibilidad.NORMAL
 
-    /** Cents dentro de los cuales se declara afinada, segun el modo. */
-    val AFINADA: Double get() = precision.afinada
+    /** Cents dentro de los cuales se declara afinada. */
+    val AFINADA: Double get() = afinadoCents.toDouble()
 
-    /** Una vez afinada, no se quita hasta pasarse de esto: siempre un cent mas. */
-    val SALIR: Double get() = precision.salir
+    /** Una vez afinada, no se quita hasta pasarse de esto: siempre dos cents mas. */
+    val SALIR: Double get() = afinadoCents + MARGEN_SALIDA
 
     /**
      * Cuanto tiene que mantenerse la lectura dentro de la ventana antes de
@@ -95,6 +112,20 @@ object Umbral {
 
     /** Constante de tiempo de esa envolvente, en segundos. */
     const val PULSACION_ENVOLVENTE_S = 0.3
+
+    /**
+     * Y ademas de saltar sobre la envolvente, la pulsacion tiene que quedar este
+     * numero de decibelios por encima de la compuerta.
+     *
+     * Sin esto, un portazo o un golpe en la mesa cruza la compuerta, salta sobre
+     * la envolvente de un cuarto callado y se anuncia como si fuera una cuerda:
+     * la app dice "Sube treinta" con el instrumento en la mano. El margen sale
+     * de los afinadores que lo publican: Intoniva pide 1,8 veces el nivel
+     * anterior para llamarlo ataque (unos 5,1 dB, PitchTracker.kt, ONSET_RATIO)
+     * y py-tuner 1,5 veces (unos 3,5 dB). Se toma 6 dB, que es el mismo margen
+     * que ya usa la guardia de deriva ([CAIDA_DB]) contra la misma compuerta.
+     */
+    const val PULSACION_DB_MINIMO = 6.0
 
     /**
      * Cola de sordera despues de que la app, o el lector de pantalla, terminan

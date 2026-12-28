@@ -823,3 +823,111 @@ llegaban a aparecer nunca.
 **Qué cambia aquí.** Se quita el congelamiento. La condición se sigue midiendo
 y se anota en el registro como "cuerda que se muere", sin bloquear nada: la
 deriva ya la contienen la mediana de cinco y la histéresis de dos umbrales.
+
+## 20. La 0.8.0: la app que no se ensordece, y una confirmación por pulsación
+
+José no instaló la 0.7.0. El 28 de diciembre pidió juntar todo en una sola
+entrega: "todavía no instalo la otra, qué tal si me envías esta nueva con los
+cambios y nos brincamos a esta para no estar probando en una y en otra cosa".
+Aquí va lo que cambió en esta entrega y por qué. Lo de 19.2 sobre la sordera
+propia queda corregido por 20.2.
+
+### 20.1 Un solo número en vez de dos modos
+
+**Qué es.** Había dos modos con nombre, Normal y Preciso. Ahora hay un número:
+a partir de cuántos cents se considera afinada la cuerda. De fábrica 3,
+ajustable de 1 a 10, y la salida siempre dos cents más arriba (entra a N, no se
+sale hasta N + 2).
+**De dónde sale.** Los afinadores publicados: Intoniva afina a 3 cents,
+chromatic-tuner-android a 4, GuitarTuner a 5. Tunable deja elegir la zona verde
+en 10, 6 o 2 según el nivel. Nadie considera afinada una nota por encima de 10
+cents, y por debajo de 1 se está en el error del propio micrófono del teléfono.
+https://tunableapp.com/guide/documentation/tuner/faq/
+**Qué cambia aquí.** `Umbral.kt` (un número, con sus dos límites y el margen de
+salida), `Ajustes.kt` (clave nueva `afinadoCents` y traducción de lo guardado:
+"PRECISO" pasa a 1 y cualquier otro valor viejo a 3), `Pantalla.kt` (sección
+"Afinado a partir de", con Menos y Más) y `MainActivity.cambiarAfinadoCents`,
+que además dice el valor nuevo en voz alta, como los demás ajustes. Se borra
+`Precision.kt`.
+
+### 20.2 La app ya no se ensordece con su propia voz
+
+**Qué es.** La espera que protegía del propio sonido se ponía también al mandar
+decir una frase, con el largo calculado de la frase (`VigilanteDeVoz.maximoMs`).
+Con el lector de pantalla hablando cada pocos segundos, la app se quedaba
+segundos sin analizar, sin pintar y sin sonar. Eso es exactamente lo que se
+siente como "los sonidos a veces no suenan" y como que la app se queda muda.
+**De dónde sale.** El motor de voz no dice cuánto va a durar una frase: el
+tiempo se estima por caracteres. Cualquier estimación de más es tiempo en que la
+app está sorda sin necesidad. El único sonido propio cuya duración se conoce de
+verdad es el pitido: la devuelve el propio reproductor
+(`Sonado.duracionMs`).
+**Qué cambia aquí.** La sordera propia pasa a llamarse `sonidoPropioHastaMs` y
+dura solo lo que dura el pitido más la cola del altavoz
+(`Umbral.COLA_SORDERA_MS`, 150 ms). Ya no corta el análisis: la pantalla sigue
+pintando y las lecturas se siguen midiendo. Lo único que espera es el aviso, y
+la regla vive en `Sorderas.puedeSonar` y `Sorderas.puedeAnunciar`. La voz ya no
+pone ninguna espera (`mandarDecir` y `terminoDeHablar`), y `Sorderas.puedeHablar`
+solo mira al lector. El tono de referencia sostenido sigue parando la decisión,
+pero por su propio estado (`estado.tonando`), porque ahí es la app la que está
+metiendo una nota por el altavoz a propósito.
+
+### 20.3 Aviso en cada pulsación: sonido y voz
+
+**Qué es.** Antes la app solo avisaba cuando cambiaba el estado. Ahora, cada vez
+que se pulsa la cuerda, suena el aviso y la voz dice el estado de ahora, aunque
+no haya cambiado nada. Una pulsación nueva calla lo que se estaba diciendo.
+**De dónde sale.** Lo pidió José: "sonido Y voz cada vez que pulsa la cuerda,
+aunque el estado no cambie", para no quedarse sin confirmación mientras la voz
+del lector va por otro lado.
+**Qué cambia aquí.** En `procesarAuto` y en `procesar`, el aviso sale si
+`porPulsacion` o si hubo cambio de estado; la voz de una pulsación va con
+`TextToSpeech.QUEUE_FLUSH` (`decirDePulsacion`), sin el mínimo de dos segundos y
+sin esperar a que termine la frase anterior. Cuando el estado no cambió, la
+frase sale de `fraseDePulsacion`: la acción y el número, o "Afinada".
+
+### 20.4 El relevo de la pulsación
+
+**Qué es.** El detector marca la pulsación en el cuadro del golpe, y ese cuadro
+todavía no da lectura: se está descartando el ataque. En la app, ese cuadro
+volvía antes de llegar al anuncio, así que la marca se perdía y no había forma
+de anunciar por pulsación.
+**Qué cambia aquí.** `pulsacionPendiente`: la marca se guarda y la recoge la
+primera lectura buena que llega después del ataque. Se borra al empezar a
+escuchar y al parar.
+
+### 20.5 Un golpe que apenas cruza la compuerta no es una pulsación
+
+**Qué es.** La pulsación se reconocía por saltar 1,5 veces sobre la envolvente
+de los últimos 0,3 s. En un cuarto callado, un portazo o un golpe en la mesa
+también salta, y la app lo anunciaba como si fuera una cuerda: "Sube treinta"
+con el instrumento en la mano.
+**De dónde sale.** Intoniva pide 1,8 veces el nivel anterior para llamarlo
+ataque (unos 5,1 dB; `PitchTracker.kt`, `ONSET_RATIO`) y py-tuner 1,5 veces
+(unos 3,5 dB). Se toma 6 dB, el mismo margen que ya usa la guardia de deriva
+(`Umbral.CAIDA_DB`) contra esa misma compuerta.
+**Qué cambia aquí.** `Detector.kt`, la condición de pulsación:
+`nivelDb - puertaDb >= Umbral.PULSACION_DB_MINIMO`. Prueba nueva:
+`unGolpeQueApenasCruzaLaCompuertaNoCuentaComoPulsacion`, que arma un golpe 3 dB
+sobre la compuerta y comprueba que no cuenta, y una cuerda pulsada de verdad,
+que sí.
+
+### 20.6 La anticascada cuenta solo cambios de estado
+
+**Qué es.** El mínimo de 400 ms entre avisos y el corte de 6 en 5 s existen para
+que la app no se encadene sola cuando la lectura oscila. Una pulsación no puede
+hacer cascada: la pide la persona, con la mano.
+**Qué cambia aquí.** El mínimo y el contador se aplican solo a los cambios de
+estado que no vienen de una pulsación. Además, el corte por cascada ya no deja
+la app 3 s sin analizar: solo calla los avisos. El análisis nunca se para.
+
+### 20.7 Lo que no se puede comprobar sin el teléfono
+
+El emulador de los corredores gratuitos de GitHub no arranca (no hay
+aceleración por hardware), así que esta entrega no trae prueba de pantalla. Lo
+que sí está comprobado sin teléfono: 59 pruebas del motor en verde, y que la
+sección nueva de Ajustes usa altura mínima en los botones en vez de altura fija,
+para que con la letra grande del teléfono el texto no se corte, dentro de una
+columna que ya se desplaza. Lo que solo se sabe con el teléfono de José: si el
+aviso de cada pulsación llega a tiempo, si la voz corta bien la frase anterior y
+si el golpe de un portazo ya no se anuncia.
