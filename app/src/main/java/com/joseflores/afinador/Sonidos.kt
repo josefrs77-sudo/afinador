@@ -62,6 +62,13 @@ object Sonidos {
     fun avisoOctava(): FloatArray = Avisos.muestras(Avisos.OCTAVA)
 
     /**
+     * El aviso que toca, en la variante elegida (notas o pitido). null cuando
+     * ese aviso no tiene sonido propio.
+     */
+    fun aviso(aviso: Aviso, variante: VarianteAviso): FloatArray? =
+        Avisos.muestras(aviso, variante)
+
+    /**
      * Chasquido del modo automatico: muy corto y seco, siempre a la misma nota.
      * Un batido de cuerda sube y baja de volumen; un chasquido es un golpecito,
      * y asi no se confunden. La frecuencia es alta para que se oiga en cualquier

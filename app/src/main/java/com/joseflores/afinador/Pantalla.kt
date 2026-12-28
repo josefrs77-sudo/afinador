@@ -71,6 +71,7 @@ data class EstadoUi(
     val pestana: Pestana = Pestana.SONIDOS,
     val chasquidos: Boolean = true,
     val avisosSonido: Boolean = true,
+    val varianteAviso: VarianteAviso = VarianteAviso.NOTAS,
     val vozAuto: Boolean = false,
     val escuchandoAuto: Boolean = false,
     val notaAuto: String = "",
@@ -108,6 +109,7 @@ fun Pantalla(
     onAlternarChasquidos: () -> Unit,
     onAlternarAvisosSonido: () -> Unit,
     onAlternarVozAuto: () -> Unit,
+    onCambiarVarianteAviso: () -> Unit,
     onCorregirAuto: (Int) -> Unit
 ) {
     // Atras vuelve a la pantalla anterior, no cierra la app.
@@ -122,7 +124,8 @@ fun Pantalla(
                     PantallaOpciones(
                         estado, onElegirAfinacion, onElegirTimbre, onAlternarVoz,
                         onCambiarAfinadoCents, onCambiarEscucha, onCambiarSensibilidad,
-                        onCambiarFuenteAudio, onCambiarModoTono, onAlternarModo, onAbrir, onIrA
+                        onCambiarFuenteAudio, onCambiarModoTono, onAlternarModo,
+                        onCambiarVarianteAviso, onAbrir, onIrA
                     )
                 estado.pestana == Pestana.AUTOMATICO ->
                     PantallaAutomatico(
@@ -320,6 +323,7 @@ private fun PantallaOpciones(
     onCambiarFuenteAudio: () -> Unit,
     onCambiarModoTono: () -> Unit,
     onAlternarModo: () -> Unit,
+    onCambiarVarianteAviso: () -> Unit,
     onAbrir: (Dialogo) -> Unit,
     onIrA: (Ventana) -> Unit
 ) {
@@ -438,6 +442,30 @@ private fun PantallaOpciones(
                 modifier = Modifier.semantics { contentDescription = "Avisos por voz" }
             )
             Text("  Avisos por voz", fontSize = 18.sp)
+        }
+        // El aviso del modo automatico, en una linea con el valor dentro de la
+        // etiqueta: un toque cambia de notas a pitido y al reves, igual que
+        // Sensibilidad o Fuente de audio. Es un boton, asi el lector de pantalla
+        // dice "boton" y no hay que adivinar que se puede tocar.
+        // Va desactivado mientras los avisos por sonido estan desmarcados, y la
+        // etiqueta dice por que: un boton apagado sin motivo confunde.
+        val siguienteVariante = estado.varianteAviso.siguiente()
+        Button(
+            onClick = { onCambiarVarianteAviso() },
+            enabled = estado.avisosSonido,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp)
+                .semantics {
+                    contentDescription = "Aviso: " + estado.varianteAviso.nombre +
+                        if (estado.avisosSonido) {
+                            ". Toca para cambiar a " + siguienteVariante.nombre
+                        } else {
+                            ". Desactivado: los avisos por sonido están apagados"
+                        }
+                }
+        ) {
+            Text("Aviso: " + estado.varianteAviso.nombre, fontSize = 20.sp)
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Switch(

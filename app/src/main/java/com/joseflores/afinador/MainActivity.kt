@@ -250,6 +250,7 @@ class MainActivity : ComponentActivity() {
             fuenteAudio = ajustes.fuenteAudio,
             modoTono = ajustes.modoTono,
             avisosSonido = ajustes.avisosSonido,
+            varianteAviso = ajustes.varianteAviso,
             // La voz arranca encendida si hay lector de pantalla, salvo que la
             // persona ya la haya encendido o apagado a mano: eso manda.
             voz = LectorPantalla.vozInicial(ajustes.vozElegida, hayLector),
@@ -385,6 +386,7 @@ class MainActivity : ComponentActivity() {
                         onAlternarChasquidos = { alternarChasquidos() },
                         onAlternarAvisosSonido = { alternarAvisosSonido() },
                         onAlternarVozAuto = { alternarVozAuto() },
+                        onCambiarVarianteAviso = { cambiarVarianteAviso() },
                         onCorregirAuto = { i -> corregirAuto(i) }
                     )
                 }
@@ -621,6 +623,21 @@ class MainActivity : ComponentActivity() {
      * para una guitarra callada o una electrica sin amplificar. El precio es
      * que en un cuarto ruidoso se cuele mas ruido.
      */
+    /**
+     * Cambia el aviso del modo automatico entre notas y pitido, y lo guarda.
+     *
+     * Suena el aviso nuevo en el acto: es la unica forma de saber como sono lo
+     * que se acaba de elegir sin salir de la pantalla. Va con el aviso de
+     * "subir", el mismo que suena al encender los avisos por sonido.
+     */
+    private fun cambiarVarianteAviso() {
+        val nueva = estado.varianteAviso.siguiente()
+        ajustes.varianteAviso = nueva
+        estado = estado.copy(varianteAviso = nueva, mensaje = "Aviso: " + nueva.nombre)
+        if (estado.avisosSonido) sonarAviso(Aviso.BAJA)
+        hablar("Aviso: " + nueva.nombre)
+    }
+
     private fun cambiarSensibilidad() {
         val nueva = estado.sensibilidad.siguiente()
         Umbral.sensibilidad = nueva
@@ -1380,18 +1397,13 @@ class MainActivity : ComponentActivity() {
     /** Suena el aviso y dice cuanto duro, como se llama y si sono de verdad. */
     private fun sonarAviso(aviso: Aviso): Sonado {
         val fs = 48000
-        val sonido = when (aviso) {
-            // La direccion del sonido es la direccion que se le da a la
-            // clavija: si la cuerda esta baja, el aviso sube.
-            Aviso.BAJA -> Sonidos.avisoSubir()
-            Aviso.ALTA -> Sonidos.avisoBajar()
-            Aviso.AFINADA -> Sonidos.avisoAfinada()
-            Aviso.OCTAVA_ABAJO, Aviso.OCTAVA_ARRIBA -> Sonidos.avisoOctava()
-            // "Casi" vuelve a no tener sonido propio: Jose lo pidio asi el 28 de
-            // diciembre ("creo que no hace falta, lo dejariamos para un aviso por
-            // voz tal vez"). La voz lo sigue diciendo.
-            else -> null
-        }
+        // La direccion del sonido es la direccion que se le da a la clavija: si
+        // la cuerda esta baja, el aviso sube. La forma, notas o pitido, la elige
+        // la persona en Mas opciones, y las dos dicen lo mismo.
+        // "Casi" no tiene sonido propio: Jose lo pidio asi el 28 de diciembre
+        // ("creo que no hace falta, lo dejariamos para un aviso por voz tal vez").
+        // La voz lo sigue diciendo.
+        val sonido = Avisos.muestras(aviso, estado.varianteAviso)
         val nombre = when (aviso) {
             Aviso.BAJA -> "subir"
             Aviso.ALTA -> "bajar"

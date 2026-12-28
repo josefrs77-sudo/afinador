@@ -58,6 +58,39 @@ object Avisos {
         NotaAviso(349.23, 200, 0.90)
     )
 
+    /**
+     * La variante de pitido: una nota sola por aviso, sin armonicos.
+     *
+     * Los numeros son los que Jose escucho en "avisos 4 pitido.wav" el 28 de
+     * diciembre. El nivel y las duraciones todavia no son definitivos: estan
+     * aqui juntos, en estas listas y en las dos constantes de abajo, para que
+     * cambiarlos sea un solo sitio.
+     *
+     * Sin armonicos a proposito: un seno pelado suena a maquina, que es lo que
+     * busca esta variante, corta y discreta. La direccion sigue siendo la misma
+     * que en las notas: si la cuerda esta baja, el pitido es mas grave que el
+     * de bajar, y se aprende igual.
+     */
+    val PITIDO_SUBIR = listOf(NotaAviso(466.16, 120))
+
+    /** Hay que bajar: un pitido mas agudo y solo. */
+    val PITIDO_BAJAR = listOf(NotaAviso(698.46, 120))
+
+    /** Afinada: dos pitidos iguales, el segundo largo. */
+    val PITIDO_AFINADA = listOf(NotaAviso(587.33, 90), NotaAviso(587.33, 140))
+
+    /** Octava equivocada: dos pitidos que bajan. */
+    val PITIDO_OCTAVA = listOf(NotaAviso(587.33, 120), NotaAviso(392.00, 120))
+
+    /** Fuerza de la variante de pitido, medida como valor eficaz. Provisional. */
+    const val NIVEL_PITIDO = 0.10
+
+    /** El pitido es un seno: solo la fundamental, sin parciales. */
+    val ARMONICOS_PITIDO = doubleArrayOf(1.0)
+
+    /** Separacion entre pitidos de un mismo aviso: mas larga que entre notas, para que se cuenten. */
+    const val SEPARACION_PITIDO_MS = 50
+
     /** Silencio entre avisos seguidos. */
     const val SILENCIO_MS = 100
 
@@ -81,17 +114,50 @@ object Avisos {
     }
 
     /** Convierte una secuencia en muestras listas para sonar. */
-    fun muestras(notas: List<NotaAviso>, fs: Int = Sonidos.FS): FloatArray {
+    fun muestras(
+        notas: List<NotaAviso>,
+        fs: Int = Sonidos.FS,
+        nivel: Double = NIVEL,
+        armonicos: DoubleArray = ARMONICOS,
+        separacionMs: Int = SEPARACION_MS
+    ): FloatArray {
         val partes = ArrayList<FloatArray>()
         for ((i, n) in notas.withIndex()) {
-            if (i > 0) partes.add(FloatArray(SEPARACION_MS * fs / 1000))
-            partes.add(nota(n, fs))
+            if (i > 0) partes.add(FloatArray(separacionMs * fs / 1000))
+            partes.add(nota(n, fs, armonicos))
         }
-        return nivelar(Sonidos.unir(*partes.toTypedArray()), NIVEL)
+        return nivelar(Sonidos.unir(*partes.toTypedArray()), nivel)
+    }
+
+    /**
+     * Las muestras del aviso que toca, en la variante elegida.
+     *
+     * Devuelve null cuando ese aviso no tiene sonido propio: NINGUNO, SILENCIO
+     * e INESTABLE no suenan, y "casi" lo dice la voz, no un sonido.
+     */
+    fun muestras(aviso: Aviso, variante: VarianteAviso, fs: Int = Sonidos.FS): FloatArray? {
+        if (variante == VarianteAviso.PITIDO) {
+            val pitido = when (aviso) {
+                Aviso.BAJA -> PITIDO_SUBIR
+                Aviso.ALTA -> PITIDO_BAJAR
+                Aviso.AFINADA -> PITIDO_AFINADA
+                Aviso.OCTAVA_ABAJO, Aviso.OCTAVA_ARRIBA -> PITIDO_OCTAVA
+                else -> return null
+            }
+            return muestras(pitido, fs, NIVEL_PITIDO, ARMONICOS_PITIDO, SEPARACION_PITIDO_MS)
+        }
+        val notas = when (aviso) {
+            Aviso.BAJA -> SUBIR
+            Aviso.ALTA -> BAJAR
+            Aviso.AFINADA -> AFINADA
+            Aviso.OCTAVA_ABAJO, Aviso.OCTAVA_ARRIBA -> OCTAVA
+            else -> return null
+        }
+        return muestras(notas, fs)
     }
 
     /** Una nota con timbre de instrumento y envolvente suave, sin chasquido. */
-    private fun nota(n: NotaAviso, fs: Int): FloatArray {
+    private fun nota(n: NotaAviso, fs: Int, armonicos: DoubleArray): FloatArray {
         val total = n.ms * fs / 1000
         val ataque = maxOf(1, (0.010 * fs).toInt())
         val caida = maxOf(1, (0.035 * fs).toInt())
@@ -99,9 +165,9 @@ object Avisos {
         for (i in 0 until total) {
             val t = i.toDouble() / fs
             var s = 0.0
-            for (h in ARMONICOS.indices) {
+            for (h in armonicos.indices) {
                 val f = n.frecuencia * (h + 1)
-                if (f < fs * 0.45) s += ARMONICOS[h] * sin(2.0 * PI * f * t)
+                if (f < fs * 0.45) s += armonicos[h] * sin(2.0 * PI * f * t)
             }
             var env = 1.0
             // Media coseno: arranca y termina en cero, sin escalon.

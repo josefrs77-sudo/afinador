@@ -57,6 +57,15 @@ class Ajustes(contexto: Context) {
         get() = prefs.getBoolean(CLAVE_AVISOS_SONIDO, true)
         set(v) { prefs.edit().putBoolean(CLAVE_AVISOS_SONIDO, v).apply() }
 
+    /**
+     * Que aviso suena en el modo automatico: notas o pitido. De fabrica, notas,
+     * que es la que Jose aprobo primero. Si el telefono tiene guardado un valor
+     * que ya no existe, cae en notas.
+     */
+    var varianteAviso: VarianteAviso
+        get() = valor(prefs.getString(CLAVE_AVISO_VARIANTE, null), VarianteAviso.NOTAS)
+        set(v) { prefs.edit().putString(CLAVE_AVISO_VARIANTE, v.name).apply() }
+
     /** null = no la ha elegido a mano: manda la deteccion de lector de pantalla. */
     var vozElegida: Boolean?
         get() = if (prefs.contains(CLAVE_VOZ)) prefs.getBoolean(CLAVE_VOZ, false) else null
@@ -91,6 +100,7 @@ class Ajustes(contexto: Context) {
         const val CLAVE_FUENTE = "fuente"
         const val CLAVE_TONO = "tono"
         const val CLAVE_AVISOS_SONIDO = "avisosSonido"
+        const val CLAVE_AVISO_VARIANTE = "avisoVariante"
         const val CLAVE_VOZ = "voz"
         const val CLAVE_VOZ_AUTO = "vozAuto"
     }

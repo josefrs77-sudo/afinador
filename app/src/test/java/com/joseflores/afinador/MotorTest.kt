@@ -1696,4 +1696,45 @@ class MotorTest {
         assertEquals("devuelve el aviso que ya habia, no otro", Aviso.NINGUNO, m.vigente(1100L, 2)!!.aviso)
         assertEquals("y los cents que ya habia", 1.0, m.vigente(1100L, 2)!!.cents, 0.001)
     }
+
+    @Test
+    fun laVarianteDeAvisoVaYVuelve() {
+        // El ajuste que Jose aprobo el 28 de diciembre: una linea que dice
+        // "Aviso: notas" y al tocar pasa a "Aviso: pitido". Dos valores, y
+        // vuelve. Los nombres son los que se oyen en el lector de pantalla.
+        assertEquals("de fabrica, notas", "notas", VarianteAviso.NOTAS.nombre)
+        assertEquals("el otro valor es pitido", "pitido", VarianteAviso.PITIDO.nombre)
+        assertEquals("notas pasa a pitido", VarianteAviso.PITIDO, VarianteAviso.NOTAS.siguiente())
+        assertEquals("y pitido vuelve a notas", VarianteAviso.NOTAS, VarianteAviso.PITIDO.siguiente())
+    }
+
+    @Test
+    fun elPitidoSuenaDistintoDeLasNotasYMasCorto() {
+        // La variante tiene que cambiar lo que suena, no solo la etiqueta: el
+        // mismo aviso dicho de dos formas, y el pitido mas corto que las notas.
+        for (aviso in listOf(Aviso.BAJA, Aviso.ALTA, Aviso.AFINADA, Aviso.OCTAVA_ABAJO)) {
+            val notas = Avisos.muestras(aviso, VarianteAviso.NOTAS)!!
+            val pitido = Avisos.muestras(aviso, VarianteAviso.PITIDO)!!
+            assertTrue(
+                "el pitido de " + aviso + " dura menos que sus notas",
+                pitido.size < notas.size
+            )
+        }
+        // El pitido va sin armonicos y a su nivel: se mide lo que suena.
+        val pitido = Avisos.muestras(Aviso.BAJA, VarianteAviso.PITIDO)!!
+        var suma = 0.0
+        var cuentan = 0
+        for (v in pitido) {
+            if (v != 0f) {
+                suma += v.toDouble() * v
+                cuentan++
+            }
+        }
+        assertEquals("el pitido queda en su nivel", Avisos.NIVEL_PITIDO, sqrt(suma / cuentan), 0.005)
+        // Y los avisos que no suenan siguen sin sonar en las dos variantes.
+        for (aviso in listOf(Aviso.NINGUNO, Aviso.SILENCIO, Aviso.INESTABLE)) {
+            assertTrue("sin sonido propio en notas: " + aviso, Avisos.muestras(aviso, VarianteAviso.NOTAS) == null)
+            assertTrue("sin sonido propio en pitido: " + aviso, Avisos.muestras(aviso, VarianteAviso.PITIDO) == null)
+        }
+    }
 }
