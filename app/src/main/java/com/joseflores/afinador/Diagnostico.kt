@@ -30,6 +30,8 @@ class Diagnostico {
     var lecturasRecortadas = 0
     /** Cuantas se tomaron con la ventana del lector armada. */
     var lecturasConLector = 0
+    /** Cuantas no eran de fiar y se siguio enseñando la ultima buena. */
+    var lecturasMantenidas = 0
 
     /**
      * @param lectorArmado si en ese instante estaba armada la ventana del lector.
@@ -41,11 +43,13 @@ class Diagnostico {
         aviso: Aviso,
         ahoraMs: Long,
         lectorArmado: Boolean = false,
-        recorte: Double = 0.0
+        recorte: Double = 0.0,
+        manteniendo: Boolean = false
     ) {
         lecturas++
         if (recorte >= 0.01) lecturasRecortadas++
         if (lectorArmado) lecturasConLector++
+        if (manteniendo) lecturasMantenidas++
         val texto = buildString {
             append(formato.format(Date(ahoraMs)))
             append("  ")
@@ -81,6 +85,8 @@ class Diagnostico {
             append("%")
             append("  lector=")
             append(if (lectorArmado) "armado" else "no")
+            append("  mantiene=")
+            append(if (manteniendo) "si" else "no")
             if (a.motivo.isNotEmpty() && a.motivo != "ok") {
                 append("  motivo=")
                 append(a.motivo)
@@ -110,7 +116,8 @@ class Diagnostico {
         if (error.isNotEmpty()) appendLine("Ultimo error: " + error)
         appendLine(
             "Lecturas: " + lecturas + ", con recorte a tope: " + lecturasRecortadas +
-                ", con el lector armado: " + lecturasConLector
+                ", con el lector armado: " + lecturasConLector +
+                ", manteniendo la ultima buena: " + lecturasMantenidas
         )
         if (extra.isNotEmpty()) appendLine(extra)
         if (notas.isNotEmpty()) {

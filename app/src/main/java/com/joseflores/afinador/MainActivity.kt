@@ -130,6 +130,12 @@ class MainActivity : ComponentActivity() {
     private val registro = RegistroAvisos()
     /** Lo ultimo que paso en cada cuerda, para la seccion "Las seis cuerdas". */
     private val seisCuerdas = SeisCuerdas()
+    /**
+     * La ultima lectura buena, una por pestana: lo que se sigue enseñando cuando
+     * la lectura de ahora no es de fiar. No decide nada ni crea avisos.
+     */
+    private val mantenerAuto = Mantener()
+    private val mantenerGuiada = Mantener()
     /** Cuando se armo la ventana del lector, para anotar cuanto duro. */
     private var lectorArmadoMs = 0L
     /**
@@ -764,6 +770,7 @@ class MainActivity : ComponentActivity() {
         detector = Detector(cap.frecuencia, 1)
         detector?.depurar = false
         notaEstable.reiniciar()
+        mantenerGuiada.olvidar()
         avisoSilencio.reiniciar()
         estabilidad = Estabilidad(Musica.bandaEntra(objetivo), Musica.bandaSale(objetivo), Musica.sostenidoMs(objetivo))
         ultimoAviso = Aviso.SILENCIO
@@ -788,6 +795,8 @@ class MainActivity : ComponentActivity() {
         estabilidadAuto = null
         cuerdaDetectada = -1
         notaEstable.reiniciar()
+        mantenerAuto.olvidar()
+        mantenerGuiada.olvidar()
         avisoSilencio.reiniciar()
         pararChasquidos()
         if (estado.escuchando || estado.escuchandoAuto) {
@@ -930,6 +939,15 @@ class MainActivity : ComponentActivity() {
         if (a.estado == EstadoLectura.FUERA) {
             ultimoCentsAuto = 0.0
             notaEstable.actualizar(ahora / 1000.0, -1, 0.0, false)
+            // No se pinta nada de esta lectura: la pantalla se queda como estaba,
+            // que es la ultima lectura buena. Se anota para no volver a adivinar.
+            val mantenida = mantenerAuto.vigente(ahora, cuerdaDetectada)
+            if (mantenida != null) {
+                diagnostico.nota(
+                    "Se mantiene la lectura de las " + RegistroAvisos.hora(mantenida.horaMs) +
+                        ": la de ahora no es de fiar (" + a.motivo + ")"
+                )
+            }
             return
         }
 
@@ -947,6 +965,8 @@ class MainActivity : ComponentActivity() {
 
         if (indice != cuerdaDetectada) {
             cuerdaDetectada = indice
+            // Otra cuerda: lo que se mantenia era de la anterior.
+            mantenerAuto.olvidar()
             estabilidadAuto = Estabilidad(
                 Musica.bandaEntra(objetivoCuerda),
                 Musica.bandaSale(objetivoCuerda),
@@ -1017,6 +1037,8 @@ class MainActivity : ComponentActivity() {
             }
         }
         val detalle = String.format(Locale.US, "%+.0f cents, %.1f Hz", cents, f0Mostrada)
+        // Esta lectura si es de fiar: es la que se mantendra si la siguiente falla.
+        mantenerAuto.guardar(cents, detalle, aviso, indice, ahora)
         runOnUiThread {
             estado = estado.copy(aviso = aviso, cents = cents, detalle = detalle, mensaje = mensajeAuto(aviso))
             ultimoCambioDeEstadoMs = ahora
@@ -1190,9 +1212,13 @@ class MainActivity : ComponentActivity() {
         pulsacionPendiente = false
 
         val aviso = e.actualizar(a, ahora, pulsacionNueva = dePulsacion)
+        val fiable = a.estado != EstadoLectura.FUERA && a.f0 > 0.0
         contador++
         if (aviso != ultimoAviso || contador % 40 == 0) {
-            diagnostico.anotar(a, objetivo, aviso, ahora, lectorArmado = ahora < lectorHastaMs, recorte = d.recorteUltimo)
+            diagnostico.anotar(
+                a, objetivo, aviso, ahora, lectorArmado = ahora < lectorHastaMs,
+                recorte = d.recorteUltimo, manteniendo = !fiable
+            )
         }
         // Sin lectura, el mensaje sale solo cuando la condicion dura: un aviso
         // que aparece y desaparece cada segundo es peor que el silencio.
@@ -1207,16 +1233,34 @@ class MainActivity : ComponentActivity() {
         if (aviso == ultimoAviso && contador % 8 != 0) return
         ultimoAviso = aviso
         val mensaje = silencio ?: mensajeDe(aviso, a)
-        val detalle = if (a.f0 > 0) {
-            val cents = Musica.cents(a.f0, objetivo)
-            String.format(Locale.US, "%+.0f cents, %.1f Hz", cents, a.f0)
+        // Mantener la ultima lectura buena: una lectura que no es de fiar no se
+        // enseña ni se anuncia. Se sigue enseñando la ultima buena de esta
+        // cuerda, y el diagnostico dice desde cuando.
+        val centsAhora = if (a.f0 > 0.0) Musica.cents(a.f0, objetivo) else 0.0
+        val detalleAhora = if (a.f0 > 0.0) {
+            String.format(Locale.US, "%+.0f cents, %.1f Hz", centsAhora, a.f0)
         } else {
             ""
         }
+        val buena = if (fiable) {
+            mantenerGuiada.guardar(centsAhora, detalleAhora, aviso, estado.indiceCuerda, ahora)
+            null
+        } else {
+            mantenerGuiada.vigente(ahora, estado.indiceCuerda)
+        }
+        val manteniendo = !fiable && buena != null
+        if (manteniendo) {
+            diagnostico.nota(
+                "Se mantiene la lectura de las " + RegistroAvisos.hora(buena!!.horaMs) +
+                    ": la de ahora no es de fiar (" + a.motivo + ")"
+            )
+        }
+        val detalle = buena?.detalle ?: detalleAhora
+        val centsPintados = buena?.cents ?: centsAhora
         val cambio = aviso != ultimoAvisoEmitido
         if (cambio) ultimoAvisoEmitido = aviso
         runOnUiThread {
-            estado = estado.copy(aviso = aviso, mensaje = mensaje, detalle = detalle, cents = if (a.f0 > 0) Musica.cents(a.f0, objetivo) else 0.0)
+            estado = estado.copy(aviso = aviso, mensaje = mensaje, detalle = detalle, cents = centsPintados)
             ultimoCambioDeEstadoMs = ahora
             var sono: String? = null
             var motivo: MotivoSinSonido? = null
@@ -1224,10 +1268,12 @@ class MainActivity : ComponentActivity() {
             val ahoraSonido = System.currentTimeMillis()
             // Una pulsacion nueva se anuncia siempre, aunque el estado no haya
             // cambiado: es la confirmacion que Jose pidio. Un cambio que no
-            // viene de una pulsacion espera a que la app calle.
-            val porPulsacion = dePulsacion && Sorderas.puedeSonar(ahoraSonido, sonidoPropioHastaMs)
+            // viene de una pulsacion espera a que la app calle. Mientras se
+            // mantiene una lectura vieja no se anuncia nada: seria decir el
+            // estado de hace un momento como si fuera el de ahora.
+            val porPulsacion = dePulsacion && !manteniendo && Sorderas.puedeSonar(ahoraSonido, sonidoPropioHastaMs)
             val anunciar = porPulsacion ||
-                (cambio && Sorderas.puedeAnunciar(ahoraSonido, sonidoPropioHastaMs, vigilanteVoz.hablando()))
+                (cambio && !manteniendo && Sorderas.puedeAnunciar(ahoraSonido, sonidoPropioHastaMs, vigilanteVoz.hablando()))
             if (anunciar) {
                 // Un minimo entre avisos y un tope de avisos seguidos: si algo
                 // hiciera que la lectura oscile, esto corta la cascada en vez

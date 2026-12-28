@@ -1084,3 +1084,32 @@ Antes de esto, la voz tenía un mínimo de 2000 ms entre frases. Con el aviso en
 cada pulsación, ese mínimo dejaba sin voz a la mitad de las pulsaciones. Ahora la
 voz de una pulsación solo espera `Umbral.MINIMO_ENTRE_PULSACIONES_MS` (600 ms),
 lo justo para no cortar una frase a medias y encadenar dos que no se entienden.
+
+### 22.5 Mantener la última lectura buena
+
+**Qué es.** Cuando la lectura de ahora no es de fiar (se va de octava, los dos
+métodos no coinciden, no cae en ninguna cuerda), no se enseña ni se anuncia el
+disparate: se sigue enseñando la última lectura buena de esa misma cuerda.
+
+**De dónde sale.** Es lo que hace chromatic-tuner-android, que lo llama "hold the
+reading through an octave slip" y "hold the last reading"
+(`TuningProcessor.kt:113` y `159`), y lo que recomienda Robert Bristow-Johnson en
+DSP Stack Exchange 24061: "hold the last good pitch value... until the next good
+note is detected". El mismo commit de orthagh/basstrainer lo pide junto al
+suavizado, con un "re-lock guard" para que la aguja se vuelva a enganchar cuando
+la cuerda cambia de verdad.
+
+**Qué cambia aquí.** `Mantener.kt` (regla probada sin Android) guarda la última
+lectura buena con su hora, y la devuelve solo si es de la misma cuerda y no ha
+pasado más de 1,5 s. Mientras se mantiene, no se anuncia nada: se pinta la
+lectura vieja y se anota en el diagnóstico, con la hora de la que se mantiene.
+
+**Los tres límites, y por qué.** Solo la misma cuerda, porque lo de otra cuerda no
+sirve. Caduca a los 1,5 s, el mismo hueco que ya usa la estabilidad, para que no
+se quede clavada una lectura vieja. Y no decide nada: no crea avisos ni estados,
+solo repite uno que ya estaba confirmado, así que no puede colarse un "afinada"
+que no existiera.
+
+**El riesgo que queda.** La pantalla puede seguir diciendo "Afinada" hasta 1,5 s
+después de que él haya movido la clavija, mientras no llegue una lectura fiable.
+La voz no lo repite; el lector de pantalla sí podría leerlo si él va a mirar.

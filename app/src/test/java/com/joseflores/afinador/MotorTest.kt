@@ -1667,9 +1667,36 @@ class MotorTest {
 
     @Test
     fun laVozDeUnaPulsacionTieneSuPropioMinimoCorto() {
-        // Ya no espera dos segundos: si el pulso, hay motivo para hablar. Queda
-        // un minimo corto para no encadenar dos frases a medias.
         assertEquals("600 ms", 600L, Umbral.MINIMO_ENTRE_PULSACIONES_MS)
         assertTrue("y es menos que el minimo de siempre", Umbral.MINIMO_ENTRE_PULSACIONES_MS < 2000L)
+    }
+
+    @Test
+    fun seMantieneLaUltimaLecturaBuenaConSusTresLimites() {
+        // Cuando la lectura se va, no se enseña el disparate: se sigue enseñando
+        // la ultima buena de esa misma cuerda. Es lo que hace chromatic-tuner
+        // ("hold the last reading") y lo que recomienda Bristow-Johnson.
+        val m = Mantener()
+        assertTrue("sin nada guardado no hay nada que mantener", m.vigente(1000L, 0) == null)
+        m.guardar(cents = 2.0, detalle = "+2 cents, 82.4 Hz", aviso = Aviso.AFINADA, cuerda = 0, ahoraMs = 1000L)
+        val v = m.vigente(1100L, 0)
+        assertTrue("con una lectura buena guardada, se mantiene", v != null)
+        assertEquals("y es la misma", 2.0, v!!.cents, 0.001)
+        assertEquals("y el mismo aviso", Aviso.AFINADA, v.aviso)
+        assertTrue("pero no para otra cuerda", m.vigente(1100L, 1) == null)
+        assertTrue("y caduca a los 1,5 s", m.vigente(2600L, 0) == null)
+        m.guardar(cents = 2.0, detalle = "+2 cents", aviso = Aviso.AFINADA, cuerda = 0, ahoraMs = 5000L)
+        m.olvidar()
+        assertTrue("y se suelta cuando toca", m.vigente(5100L, 0) == null)
+    }
+
+    @Test
+    fun mantenerNoCreaAvisosNuevos() {
+        // No puede colarse un "afinada" falso: mantener solo repite un aviso que
+        // ya estaba confirmado, y no lo vuelve a anunciar.
+        val m = Mantener()
+        m.guardar(cents = 1.0, detalle = "+1 cents", aviso = Aviso.NINGUNO, cuerda = 2, ahoraMs = 1000L)
+        assertEquals("devuelve el aviso que ya habia, no otro", Aviso.NINGUNO, m.vigente(1100L, 2)!!.aviso)
+        assertEquals("y los cents que ya habia", 1.0, m.vigente(1100L, 2)!!.cents, 0.001)
     }
 }
