@@ -1387,9 +1387,9 @@ class MainActivity : ComponentActivity() {
             Aviso.ALTA -> Sonidos.avisoBajar()
             Aviso.AFINADA -> Sonidos.avisoAfinada()
             Aviso.OCTAVA_ABAJO, Aviso.OCTAVA_ARRIBA -> Sonidos.avisoOctava()
-            // "Casi": una nota sola. Antes no tenia sonido y era el aviso que
-            // mas salia con una pulsacion sola.
-            Aviso.NINGUNO -> Sonidos.avisoCasi()
+            // "Casi" vuelve a no tener sonido propio: Jose lo pidio asi el 28 de
+            // diciembre ("creo que no hace falta, lo dejariamos para un aviso por
+            // voz tal vez"). La voz lo sigue diciendo.
             else -> null
         }
         val nombre = when (aviso) {
@@ -1397,7 +1397,6 @@ class MainActivity : ComponentActivity() {
             Aviso.ALTA -> "bajar"
             Aviso.AFINADA -> "afinada"
             Aviso.OCTAVA_ABAJO, Aviso.OCTAVA_ARRIBA -> "octava"
-            Aviso.NINGUNO -> "casi"
             else -> null
         }
         if (sonido == null) return Sonado(0L, null, false)

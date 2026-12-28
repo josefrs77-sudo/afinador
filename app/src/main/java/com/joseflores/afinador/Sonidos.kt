@@ -61,9 +61,6 @@ object Sonidos {
     /** Octava equivocada: su propio ritmo, para no confundirlo con los otros. */
     fun avisoOctava(): FloatArray = Avisos.muestras(Avisos.OCTAVA)
 
-    /** Casi: una sola nota, para el estado que antes se quedaba mudo. */
-    fun avisoCasi(): FloatArray = Avisos.muestras(Avisos.CASI)
-
     /**
      * Chasquido del modo automatico: muy corto y seco, siempre a la misma nota.
      * Un batido de cuerda sube y baja de volumen; un chasquido es un golpecito,

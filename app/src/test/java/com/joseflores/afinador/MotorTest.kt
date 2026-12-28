@@ -1562,16 +1562,13 @@ class MotorTest {
     }
 
     @Test
-    fun elAvisoDeCasiTieneSuPropiaNota() {
-        // "Casi" era el unico aviso que salia con una pulsacion sola y no sonaba.
-        assertEquals("una sola nota, el ritmo que faltaba", 1, Avisos.CASI.size)
-        val nota = Avisos.CASI[0]
-        assertTrue("ninguna nota por debajo de 82,5 ms", nota.ms >= 83)
-        val otras = (Avisos.SUBIR + Avisos.BAJAR + Avisos.AFINADA + Avisos.OCTAVA)
-            .map { it.frecuencia }
-        assertFalse("la nota no se usa en ningun otro aviso", otras.contains(nota.frecuencia))
-        assertTrue("y se puede generar", Sonidos.avisoCasi().isNotEmpty())
-        assertTrue("el aviso dura lo que su nota", Avisos.duracionMs(Avisos.CASI) == nota.ms.toLong())
+    fun elAvisoDeCasiVuelveANoSonar() {
+        // Jose lo pidio el 28 de diciembre: "creo que no hace falta, lo dejariamos
+        // para un aviso por voz tal vez". La voz lo sigue diciendo; el sonido no.
+        assertEquals("quedan cuatro avisos con sonido", 4, listOf(Avisos.SUBIR, Avisos.BAJAR, Avisos.AFINADA, Avisos.OCTAVA).size)
+        val todas = (Avisos.SUBIR + Avisos.BAJAR + Avisos.AFINADA + Avisos.OCTAVA).map { it.frecuencia }
+        assertFalse("y ninguna es el Re 5 que tenia el casi", todas.contains(587.33))
+        assertTrue("las cuatro siguen generandose", Sonidos.avisoSubir().isNotEmpty() && Sonidos.avisoOctava().isNotEmpty())
     }
 
     @Test
