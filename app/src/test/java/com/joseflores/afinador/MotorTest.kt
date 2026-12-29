@@ -608,20 +608,28 @@ class MotorTest {
         val subir = Sonidos.avisoSubir()
         val bajar = Sonidos.avisoBajar()
         val afinada = Sonidos.avisoAfinada()
-        // Ritmo: 2, 2 y 3 notas. Es lo que mas distingue dos avisos.
-        assertEquals("subir son dos notas", 2, contarNotas(subir))
-        assertEquals("bajar son dos notas", 2, contarNotas(bajar))
-        assertEquals("afinada son tres notas", 3, contarNotas(afinada))
+        // Ritmo: uno, uno y dos. Es lo que mas distingue dos avisos.
+        assertEquals("subir es un toque", 1, contarNotas(subir))
+        assertEquals("bajar es un toque", 1, contarNotas(bajar))
+        assertEquals("afinada son dos toques", 2, contarNotas(afinada))
 
-        // Contorno: la direccion del sonido es la direccion de la clavija.
+        // Altura: dice donde esta la cuerda, no lo que hay que hacer. Grave
+        // cuando esta baja, agudo cuando esta alta. Jose, 29 de diciembre.
         val ventana = (0.060 * fs).toInt()
-        val notas = doubleArrayOf(523.25, 659.26, 783.99)
-        assertEquals("subir empieza abajo", 659.26, masFuerte(subir, 0, ventana, notas), 1.0)
-        assertEquals("subir acaba arriba", 783.99, masFuerte(subir, subir.size - (0.140 * fs).toInt(), ventana, notas), 1.0)
-        assertEquals("bajar empieza arriba", 783.99, masFuerte(bajar, 0, ventana, notas), 1.0)
-        assertEquals("bajar acaba abajo", 659.26, masFuerte(bajar, bajar.size - (0.140 * fs).toInt(), ventana, notas), 1.0)
-        assertEquals("afinada empieza abajo", 523.25, masFuerte(afinada, 0, ventana, notas), 1.0)
-        assertEquals("afinada acaba arriba", 783.99, masFuerte(afinada, afinada.size - (0.200 * fs).toInt(), ventana, notas), 1.0)
+        val notas = doubleArrayOf(659.26, 783.99, 880.00)
+        assertEquals("la cuerda baja suena grave", 659.26, masFuerte(subir, 0, ventana, notas), 1.0)
+        assertEquals("la cuerda alta suena aguda", 783.99, masFuerte(bajar, 0, ventana, notas), 1.0)
+        assertEquals("afinada va en su nota", 880.00, masFuerte(afinada, 0, ventana, notas), 1.0)
+        assertEquals(
+            "y el segundo toque de afinada es la misma nota",
+            880.00,
+            masFuerte(afinada, afinada.size - (0.120 * fs).toInt(), ventana, notas),
+            1.0
+        )
+        assertTrue(
+            "el grave es mas grave que el agudo",
+            Avisos.SUBIR.first().frecuencia < Avisos.BAJAR.first().frecuencia
+        )
 
         // Duraciones y acentos, tal como los pide la guia.
         for (secuencia in listOf(Avisos.SUBIR, Avisos.BAJAR, Avisos.AFINADA)) {
@@ -629,8 +637,11 @@ class MotorTest {
                 assertTrue("una nota de " + n.ms + " ms no se alcanza a notar", n.ms >= 83)
             }
             assertEquals("la primera se acentua", 1.0, secuencia.first().peso, 0.0001)
-            assertTrue("la ultima se alarga", secuencia.last().ms > secuencia.first().ms)
         }
+        assertTrue(
+            "el segundo toque de afinada se alarga",
+            Avisos.AFINADA.last().ms > Avisos.AFINADA.first().ms
+        )
 
         // Volumen en la misma franja en los tres.
         val referencia = rmsDe(subir, 0, subir.size)
@@ -1991,7 +2002,7 @@ class MotorTest {
     }
 
     @Test
-    fun elPitidoSubeUnTonoYMedioYLasNotasNoSeTocan() {
+    fun elPitidoNoSeMueveYLasNotasConservanSuAlturaYNivel() {
         // Jose, 28 de diciembre: "no hace falta nada mas, ponlos como debe de ser;
         // y no modifiques el primer sonido, solamente el de pitidos". El pitido
         // sube un tono y medio para salir de la zona donde el altavoz del
@@ -2015,27 +2026,37 @@ class MotorTest {
         assertEquals(120, Avisos.PITIDO_BAJAR.single().ms)
         assertEquals(listOf(90, 140), Avisos.PITIDO_AFINADA.map { it.ms })
         // Y las notas, intactas: alturas, duraciones y nivel.
-        assertEquals(listOf(659.26, 783.99), Avisos.SUBIR.map { it.frecuencia })
-        assertEquals(listOf(783.99, 659.26), Avisos.BAJAR.map { it.frecuencia })
-        assertEquals(listOf(523.25, 659.26, 783.99), Avisos.AFINADA.map { it.frecuencia })
-        assertEquals(listOf(90, 170), Avisos.SUBIR.map { it.ms })
-        assertEquals(listOf(90, 90, 240), Avisos.AFINADA.map { it.ms })
+        assertEquals(listOf(659.26), Avisos.SUBIR.map { it.frecuencia })
+        assertEquals(listOf(783.99), Avisos.BAJAR.map { it.frecuencia })
+        assertEquals(listOf(880.00, 880.00), Avisos.AFINADA.map { it.frecuencia })
+        assertEquals(listOf(170), Avisos.SUBIR.map { it.ms })
+        assertEquals(listOf(90, 140), Avisos.AFINADA.map { it.ms })
         assertEquals("el nivel de las notas no se toca", 0.15, Avisos.NIVEL, 0.0001)
         assertEquals("y el del pitido ya estaba en 0,14", 0.14, Avisos.NIVEL_PITIDO, 0.0001)
     }
 
     @Test
-    fun elPitidoSuenaDistintoDeLasNotasYMasCorto() {
-        // La variante tiene que cambiar lo que suena, no solo la etiqueta: el
-        // mismo aviso dicho de dos formas, y el pitido mas corto que las notas.
-        for (aviso in listOf(Aviso.BAJA, Aviso.ALTA, Aviso.AFINADA)) {
+    fun elPitidoSuenaDistintoDeLasNotas() {
+        // La variante tiene que cambiar lo que suena, no solo la etiqueta. La
+        // forma es la misma en las dos desde el 29 de diciembre: un toque para
+        // subir o bajar y dos para afinada. Lo que cambia es el timbre, la
+        // altura y el nivel.
+        for (aviso in listOf(Aviso.BAJA, Aviso.ALTA)) {
             val notas = Avisos.muestras(aviso, VarianteAviso.NOTAS)!!
             val pitido = Avisos.muestras(aviso, VarianteAviso.PITIDO)!!
+            assertFalse("la variante cambia el sonido de " + aviso, notas.contentEquals(pitido))
             assertTrue(
-                "el pitido de " + aviso + " dura menos que sus notas",
+                "el pitido de " + aviso + " dura menos que su nota",
                 pitido.size < notas.size
             )
         }
+        // Afinada: los dos son dos toques, y suenan distinto.
+        assertFalse(
+            "afinada suena distinto en cada variante",
+            Avisos.muestras(Aviso.AFINADA, VarianteAviso.NOTAS)!!.contentEquals(
+                Avisos.muestras(Aviso.AFINADA, VarianteAviso.PITIDO)
+            )
+        )
         // El pitido va sin armonicos y a su nivel: se mide lo que suena.
         val pitido = Avisos.muestras(Aviso.BAJA, VarianteAviso.PITIDO)!!
         var suma = 0.0

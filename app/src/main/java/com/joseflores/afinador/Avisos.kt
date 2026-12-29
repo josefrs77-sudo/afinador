@@ -20,15 +20,20 @@ data class NotaAviso(val frecuencia: Double, val ms: Int, val peso: Double = 1.0
  *   notarla.
  * - Lo que mas distingue dos avisos es el ritmo, o sea cuantas notas lleva
  *   cada uno: dos sonidos con el mismo ritmo se confunden aunque el espectro
- *   sea muy distinto. Por eso son 2, 2 y 3 notas.
- * - La primera nota se acentua y la ultima se alarga, para que el aviso se
- *   sienta completo.
+ *   sea muy distinto. Por eso son uno, uno y dos.
+ * - La nota se acentua y la ultima se alarga, para que el aviso se sienta
+ *   completo.
  * - El volumen queda en la misma franja en los tres: el volumen es lo que
  *   molesta, y no sirve para distinguir.
  *
- * El contorno va con la direccion de la clavija: sube cuando hay que subir,
- * baja cuando hay que bajar, y las tres notas ascendentes solo salen al final,
- * cuando queda afinada.
+ * La altura dice donde esta la cuerda, no lo que hay que hacer con ella: grave
+ * cuando la cuerda esta baja (y hay que subirla), agudo cuando esta alta (y hay
+ * que bajarla). Dos toques en la misma nota son "afinada".
+ *
+ * Las dos variantes tienen la misma forma desde el 29 de diciembre: un toque
+ * para arriba o para abajo y dos toques para afinada. Lo que cambia entre
+ * ellas es el timbre, la altura y el nivel, no la forma. Jose decidira con cual
+ * se queda.
  *
  * El aviso de octava se fue el 28 de diciembre: Jose, "no necesito mas sonidos,
  * con solo tres: cuerda arriba, cuerda abajo y afinada". Nunca llego a sonar
@@ -38,23 +43,26 @@ data class NotaAviso(val frecuencia: Double, val ms: Int, val peso: Double = 1.0
  */
 object Avisos {
 
-    /** Hay que subir: dos notas que suben. */
-    val SUBIR = listOf(
-        NotaAviso(659.26, 90, 1.0),
-        NotaAviso(783.99, 170, 0.85)
-    )
+    /**
+     * La cuerda esta baja, hay que subirla: un solo toque, el grave.
+     *
+     * El toque es grave porque la cuerda esta baja, no porque haya que subir.
+     * Jose, 29 de diciembre: "un toque agudo cuando la cuerda esta ALTA (hay
+     * que bajarla), un toque grave cuando esta BAJA (hay que subirla)".
+     */
+    val SUBIR = listOf(NotaAviso(659.26, 170))
 
-    /** Hay que bajar: dos notas que bajan. */
-    val BAJAR = listOf(
-        NotaAviso(783.99, 90, 1.0),
-        NotaAviso(659.26, 170, 0.85)
-    )
+    /** La cuerda esta alta, hay que bajarla: un solo toque, el agudo. */
+    val BAJAR = listOf(NotaAviso(783.99, 170))
 
-    /** Afinada: tres notas que suben, la ultima larga. */
+    /**
+     * Afinada cuando no se sabe la cuerda: dos toques en la misma nota, el
+     * segundo largo. Cuando se sabe la cuerda, los dos toques van en su nota
+     * (ver [afinadaDeLaCuerda]).
+     */
     val AFINADA = listOf(
-        NotaAviso(523.25, 90, 1.0),
-        NotaAviso(659.26, 90, 0.80),
-        NotaAviso(783.99, 240, 0.90)
+        NotaAviso(880.00, 90, 1.0),
+        NotaAviso(880.00, 140, 0.85)
     )
 
     /**
@@ -85,7 +93,7 @@ object Avisos {
     /** Hay que bajar: un pitido mas agudo y solo. */
     val PITIDO_BAJAR = listOf(NotaAviso(1046.50, 120))
 
-    /** Afinada sin saber la cuerda: dos pitidos iguales, el segundo largo. En notas, tres notas que suben. */
+    /** Afinada sin saber la cuerda: dos pitidos iguales, el segundo largo. */
     val PITIDO_AFINADA = listOf(NotaAviso(880.00, 90), NotaAviso(880.00, 140))
 
     /**
