@@ -51,6 +51,26 @@ class Ajustes(contexto: Context) {
         get() = valor(prefs.getString(CLAVE_TONO, null), ModoTono.SOSTENIDO)
         set(v) { prefs.edit().putString(CLAVE_TONO, v.name).apply() }
 
+    /**
+     * Mantener la pantalla encendida mientras escucha. De fabrica, si.
+     *
+     * Es lo que le deja afinar sin tocar el telefono. Se suelta sola a los diez
+     * minutos para no dejarse la bateria si se va y lo deja escuchando.
+     */
+    var mantenerPantalla: Boolean
+        get() = prefs.getBoolean(CLAVE_PANTALLA, true)
+        set(v) { prefs.edit().putBoolean(CLAVE_PANTALLA, v).apply() }
+
+    /**
+     * Mantener la pantalla encendida mientras escucha. De fabrica, si.
+     *
+     * Es lo que le deja afinar sin tocar el telefono. Se suelta sola a los diez
+     * minutos para no dejarse la bateria si se va y lo deja escuchando.
+     */
+    var mantenerPantalla: Boolean
+        get() = prefs.getBoolean(CLAVE_PANTALLA, true)
+        set(v) { prefs.edit().putBoolean(CLAVE_PANTALLA, v).apply() }
+
     /** Avisos por sonido en el modo automatico. De fabrica, marcada. */
     var avisosSonido: Boolean
         get() = prefs.getBoolean(CLAVE_AVISOS_SONIDO, true)
@@ -102,5 +122,7 @@ class Ajustes(contexto: Context) {
         const val CLAVE_AVISO_VARIANTE = "avisoVariante"
         const val CLAVE_VOZ = "voz"
         const val CLAVE_VOZ_AUTO = "vozAuto"
+        const val CLAVE_PANTALLA = "mantenerPantalla"
+        const val CLAVE_PANTALLA = "mantenerPantalla"
     }
 }

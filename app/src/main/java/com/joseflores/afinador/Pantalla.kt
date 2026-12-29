@@ -27,10 +27,12 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -73,6 +75,10 @@ data class EstadoUi(
     val avisosSonido: Boolean = true,
     val varianteAviso: VarianteAviso = VarianteAviso.NOTAS,
     val vozAuto: Boolean = false,
+    /** Mantener la pantalla encendida mientras escucha (se suelta sola a los 10 min). */
+    val pantallaEncendida: Boolean = false,
+    /** El ajuste tal cual: la casilla, no el estado de ahora. */
+    val mantenerPantalla: Boolean = true,
     val escuchandoAuto: Boolean = false,
     val notaAuto: String = "",
     val cuerdaAuto: Int = -1,
@@ -107,10 +113,22 @@ fun Pantalla(
     onIrA: (Ventana) -> Unit,
     onIrAPestana: (Pestana) -> Unit,
     onAlternarAvisosSonido: () -> Unit,
+    onAlternarPantalla: () -> Unit,
     onAlternarVozAuto: () -> Unit,
     onCambiarVarianteAviso: () -> Unit,
     onCorregirAuto: (Int) -> Unit
 ) {
+    // La pantalla se queda encendida mientras el microfono esta abierto, si la
+    // casilla esta puesta. Es lo que le permite afinar sin tocar el telefono:
+    // Jose, 29 de diciembre. Se ata a la vista y no a una bandera de ventana
+    // para que se suelte sola al salir de la pantalla, sin fugas.
+    val vista = LocalView.current
+    val mantener = estado.pantallaEncendida && (estado.escuchando || estado.escuchandoAuto)
+    DisposableEffect(mantener) {
+        vista.keepScreenOn = mantener
+        onDispose { vista.keepScreenOn = false }
+    }
+
     // Atras vuelve a la pantalla anterior, no cierra la app.
     BackHandler(enabled = estado.ventana == Ventana.OPCIONES) {
         onIrA(Ventana.PRINCIPAL)
@@ -124,7 +142,7 @@ fun Pantalla(
                         estado, onElegirAfinacion, onElegirTimbre,
                         onCambiarPrecision, onCambiarEscucha, onCambiarSensibilidad,
                         onCambiarFuenteAudio, onCambiarModoTono, onAlternarModo,
-                        onCambiarVarianteAviso, onAbrir, onIrA
+                        onCambiarVarianteAviso, onAbrir, onIrA, onAlternarPantalla
                     )
                 estado.pestana == Pestana.AUTOMATICO ->
                     PantallaAutomatico(
@@ -368,28 +386,13 @@ private fun PantallaSonidos(
         // El lector la dice una sola vez y con su valor: la fila entera es el
         // interruptor, y lo de dentro queda mudo para el lector, que si no
         // repetiria la frase dos veces (el interruptor y su texto).
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(56.dp)
-                .clickable(role = Role.Switch) { onAlternarVoz() }
-                .semantics {
-                    contentDescription = "Avisos por voz en sonidos, " +
-                        if (estado.voz) "encendidos" else "apagados"
-                }
-        ) {
-            Switch(
-                checked = estado.voz,
-                onCheckedChange = null,
-                modifier = Modifier.clearAndSetSemantics { }
-            )
-            Text(
-                "  Avisos por voz en sonidos",
-                fontSize = 18.sp,
-                modifier = Modifier.clearAndSetSemantics { }
-            )
-        }
+        Casilla(
+            texto = "Avisos por voz en sonidos",
+            valor = estado.voz,
+            encendido = "encendidos",
+            apagado = "apagados",
+            alTocar = onAlternarVoz
+        )
 
         Spacer(Modifier.height(24.dp))
     }
@@ -408,7 +411,8 @@ private fun PantallaOpciones(
     onAlternarModo: () -> Unit,
     onCambiarVarianteAviso: () -> Unit,
     onAbrir: (Dialogo) -> Unit,
-    onIrA: (Ventana) -> Unit
+    onIrA: (Ventana) -> Unit,
+    onAlternarPantalla: () -> Unit
 ) {
     val cuerda = estado.afinacion.cuerdas.getOrNull(estado.indiceCuerda) ?: estado.afinacion.cuerdas[0]
     val f0 = Musica.frecuencia(cuerda.midi)
@@ -497,6 +501,23 @@ private fun PantallaOpciones(
             Text("Escucha: " + estado.escucha.nombre, fontSize = 20.sp)
         }
 
+
+        Text(
+            "Al afinar",
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.semantics { heading() }
+        )
+        // Lo que solo vale mientras se afina va aqui, con las demas casillas, y
+        // no en la pestaña: la pestaña se queda con lo de todos los dias.
+        // Jose, 29 de diciembre.
+        Casilla(
+            texto = "Mantener la pantalla encendida",
+            valor = estado.mantenerPantalla,
+            encendido = "encendida",
+            apagado = "apagada",
+            alTocar = onAlternarPantalla
+        )
 
         Text(
             "Sonidos y avisos",
@@ -692,6 +713,45 @@ private fun BarraInferior(
 }
 
 private val RellenoDeBarra = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+
+/**
+ * Una casilla con su nombre, que el lector dice una sola vez y con su valor.
+ *
+ * La fila entera es el interruptor y lo de dentro queda mudo para el lector:
+ * si no, se oye dos veces, una por el interruptor y otra por el texto de al
+ * lado. El nombre va con "encendido" o "apagado" en la misma frase para no
+ * tener que tocar la casilla para saber como esta.
+ */
+@Composable
+private fun Casilla(
+    texto: String,
+    valor: Boolean,
+    encendido: String,
+    apagado: String,
+    alTocar: () -> Unit
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(56.dp)
+            .clickable(role = Role.Switch) { alTocar() }
+            .semantics {
+                contentDescription = texto + ", " + if (valor) encendido else apagado
+            }
+    ) {
+        Switch(
+            checked = valor,
+            onCheckedChange = null,
+            modifier = Modifier.clearAndSetSemantics { }
+        )
+        Text(
+            "  " + texto,
+            fontSize = 18.sp,
+            modifier = Modifier.clearAndSetSemantics { }
+        )
+    }
+}
 
 /**
  * Un rotulo de la barra que nunca se corta.

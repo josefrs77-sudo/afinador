@@ -263,7 +263,8 @@ class MainActivity : ComponentActivity() {
             // La voz arranca encendida si hay lector de pantalla, salvo que la
             // persona ya la haya encendido o apagado a mano: eso manda.
             voz = LectorPantalla.vozInicial(ajustes.vozElegida, hayLector),
-            vozAuto = LectorPantalla.vozInicial(ajustes.vozAutoElegida, hayLector)
+            vozAuto = LectorPantalla.vozInicial(ajustes.vozAutoElegida, hayLector),
+            mantenerPantalla = ajustes.mantenerPantalla
         )
 
         tts = TextToSpeech(this) { resultado ->
@@ -382,6 +383,7 @@ class MainActivity : ComponentActivity() {
                         onAlternarTono = { alternarTono() },
                         onElegirTimbre = { t -> elegirTimbre(t) },
                         onAlternarVoz = { alternarVoz() },
+                        onAlternarPantalla = { alternarPantalla() },
                         onCambiarPrecision = { cambiarPrecision() },
                         onCambiarEscucha = { cambiarEscucha() },
                         onCambiarSensibilidad = { cambiarSensibilidad() },
@@ -524,6 +526,33 @@ class MainActivity : ComponentActivity() {
     }
 
     private val reloj = android.os.Handler(android.os.Looper.getMainLooper())
+
+    // --- la pantalla encendida mientras se afina ------------------------
+    //
+    // La casilla evita que la pantalla se apague sola por tiempo, que es lo que
+    // hoy obliga a tocar el telefono cada medio minuto. No cambia la regla de
+    // siempre: si el telefono se apaga con el boton, ACTION_SCREEN_OFF sigue
+    // llegando y todo se calla igual (ver receptorPantalla).
+    //
+    // Se suelta sola a los diez minutos, con un aviso veinte segundos antes: un
+    // afinador no tiene por que dejar el telefono encendido toda la tarde si se
+    // lo dejan escuchando. Es la advertencia de la guia de Android sobre
+    // mantener la pantalla encendida.
+    private val TOPE_PANTALLA_MS = 10L * 60L * 1000L
+    private val AVISO_PANTALLA_MS = 20L * 1000L
+    private var pasoPantalla = 0
+    private val tareaPantalla = object : Runnable {
+        override fun run() {
+            if (pasoPantalla == 0) {
+                pasoPantalla = 1
+                hablar("La pantalla se apaga en veinte segundos.")
+                reloj.postDelayed(this, AVISO_PANTALLA_MS)
+            } else {
+                pasoPantalla = 0
+                if (estado.pantallaEncendida) estado = estado.copy(pantallaEncendida = false)
+            }
+        }
+    }
     private val pararTonoAutomatico = Runnable { pararTono() }
 
     // --- el estrobo: pulsos que dicen donde esta la cuerda
@@ -618,6 +647,37 @@ class MainActivity : ComponentActivity() {
         ajustes.vozAutoElegida = nuevo
         estado = estado.copy(vozAuto = nuevo)
         hablar(if (nuevo) "Avisos por voz en automatico, encendidos." else "Avisos por voz en automatico, apagados.")
+    }
+
+    /**
+     * Mantener la pantalla encendida. Si se enciende con el microfono abierto,
+     * el reloj de los diez minutos arranca en ese momento, no al abrir la app.
+     */
+    private fun alternarPantalla() {
+        val nuevo = !estado.mantenerPantalla
+        ajustes.mantenerPantalla = nuevo
+        estado = estado.copy(mantenerPantalla = nuevo)
+        if (nuevo && (estado.escuchando || estado.escuchandoAuto)) armarPantalla() else soltarPantalla()
+        hablar(
+            if (nuevo) "Mantener la pantalla encendida, encendida."
+            else "Mantener la pantalla encendida, apagada."
+        )
+    }
+
+    /** Arranca el reloj de la pantalla encendida. Se llama al empezar a escuchar. */
+    private fun armarPantalla() {
+        reloj.removeCallbacks(tareaPantalla)
+        pasoPantalla = 0
+        val quiere = estado.mantenerPantalla
+        if (estado.pantallaEncendida != quiere) estado = estado.copy(pantallaEncendida = quiere)
+        if (quiere) reloj.postDelayed(tareaPantalla, TOPE_PANTALLA_MS - AVISO_PANTALLA_MS)
+    }
+
+    /** Suelta la pantalla: al dejar de escuchar, al apagarse el telefono o al cerrar. */
+    private fun soltarPantalla() {
+        reloj.removeCallbacks(tareaPantalla)
+        pasoPantalla = 0
+        if (estado.pantallaEncendida) estado = estado.copy(pantallaEncendida = false)
     }
 
     /**
@@ -868,6 +928,7 @@ class MainActivity : ComponentActivity() {
         estado = estado.copy(escuchando = true, error = "", mensaje = "Escuchando la cuerda " + c.numero + ", " + c.nota + ".", detalle = "")
         hablar("Escuchando la cuerda " + c.numero + ", " + c.nota)
         arrancarEstrobo()
+        armarPantalla()
     }
 
     private fun detenerEscucha() {
@@ -883,6 +944,7 @@ class MainActivity : ComponentActivity() {
         mantenerGuiada.olvidar()
         avisoSilencio.reiniciar()
         pararEstrobo()
+        soltarPantalla()
         if (estado.escuchando || estado.escuchandoAuto) {
             estado = estado.copy(
                 escuchando = false,
@@ -952,6 +1014,7 @@ class MainActivity : ComponentActivity() {
         )
         hablar("Escuchando")
         arrancarEstrobo()
+        armarPantalla()
     }
 
     /**
@@ -1790,6 +1853,8 @@ class MainActivity : ComponentActivity() {
             " · en automático: " + if (estado.vozAuto) "encendida" else "apagada" +
             " · motor de voz: " + if (vozLista) "listo" else "no arrancó" +
             " · voz del lector: " + if (hayLectorPantalla()) "sí" else "no")
+        sb.appendLine("Pantalla encendida al afinar: " + if (estado.mantenerPantalla) "sí" else "no" +
+            (if (estado.pantallaEncendida) " (ahora sí)" else " (ahora no)"))
         sb.appendLine("Última frase de la app: " + if (ultimaFrase.isEmpty()) "ninguna" else "\"" + ultimaFrase + "\" hace " + ((ahora - ultimaFraseMs) / 1000L) + " s")
         sb.appendLine("En pantalla dice: " + estado.mensaje)
         if (sondas.isNotEmpty()) {
