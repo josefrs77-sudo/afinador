@@ -65,50 +65,6 @@ object Sonidos {
     fun aviso(aviso: Aviso, variante: VarianteAviso): FloatArray? =
         Avisos.muestras(aviso, variante)
 
-    /**
-     * Chasquido del modo automatico: muy corto y seco, siempre a la misma nota.
-     * Un batido de cuerda sube y baja de volumen; un chasquido es un golpecito,
-     * y asi no se confunden. La frecuencia es alta para que se oiga en cualquier
-     * altavoz y no se mezcle con la cuerda.
-     */
-    /**
-     * Ritmo de los chasquidos del modo automatico, en chasquidos por segundo.
-     * Proporcional al error: 0.6 por cent, con tope de 8 por segundo y minimo
-     * de medio. El tope no es 12 porque cada chasquido deja sordo al detector
-     * unos 18 ms: con 8 por segundo se pierde menos de una sexta parte del
-     * tiempo, con 12 se perdia un tercio. Por debajo de un cent no hay
-     * chasquido: ese silencio es el equivalente sonoro del estrobo congelado.
-     *
-     * No se confunde con los batidos de la cuerda: los batidos van a
-     * 0.000578 x frecuencia x cents, que en cuerdas de 41 a 330 Hz es como mucho
-     * 0.19 x cents, o sea al menos tres veces mas lento que este pulso.
-     */
-    /**
-     * Cuantos chasquidos por segundo, segun lo lejos que este la cuerda.
-     *
-     * Un chasquido por segundo por cada cent, que es la escala del estrobo de
-     * py-tuner: un cent de desviacion, una franja por segundo, en cualquier
-     * nota. El tope de ocho por segundo no es del estrobo, es nuestro: cada
-     * chasquido deja sordo al microfono 18 ms, y ocho por segundo ya son 144 ms
-     * de cada segundo. Mas que eso deja de sonar a ritmo y suena a ruido.
-     */
-    fun ritmoChasquido(cents: Double): Double {
-        val error = kotlin.math.abs(cents)
-        if (error < 1.0) return 0.0
-        return error.coerceIn(1.0, 8.0)
-    }
-
-    fun chasquido(fs: Int = FS): FloatArray {
-        val n = (0.008 * fs).toInt()
-        val salida = FloatArray(n)
-        for (i in 0 until n) {
-            val t = i.toDouble() / fs
-            val env = sin(PI * i.toDouble() / n)
-            salida[i] = (0.32 * env * sin(2.0 * PI * 1200.0 * t)).toFloat()
-        }
-        return salida
-    }
-
     fun bip(frecuencia: Double, ms: Int, amplitud: Double = 0.35, fs: Int = FS): FloatArray {
         val n = (ms * fs / 1000)
         val salida = FloatArray(n)

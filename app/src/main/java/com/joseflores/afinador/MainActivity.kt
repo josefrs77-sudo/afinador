@@ -72,7 +72,6 @@ class MainActivity : ComponentActivity() {
     private var objetivoAuto = 0.0
     private var cuerdaDetectada = -1
     private var cuerdaFijada = -1
-    @Volatile private var ultimoCentsAuto = 0.0
     private var ultimoNivelVoz = -1
     /** Ya se dijo "Afinada" para esta nota: ahora tocan los numeros finos. */
     private var afinadaDicha = false
@@ -391,7 +390,6 @@ class MainActivity : ComponentActivity() {
                         onBorrarRegistro = { borrarRegistro() },
                         onIrA = { v -> estado = estado.copy(ventana = v) },
                         onIrAPestana = { p -> cambiarPestana(p) },
-                        onAlternarChasquidos = { alternarChasquidos() },
                         onAlternarAvisosSonido = { alternarAvisosSonido() },
                         onAlternarVozAuto = { alternarVozAuto() },
                         onCambiarVarianteAviso = { cambiarVarianteAviso() },
@@ -523,7 +521,6 @@ class MainActivity : ComponentActivity() {
     private fun cambiarPestana(p: Pestana) {
         if (p == estado.pestana) return
         detenerTodo()
-        pararChasquidos()
         estado = estado.copy(
             pestana = p,
             aviso = Aviso.SILENCIO,
@@ -537,13 +534,6 @@ class MainActivity : ComponentActivity() {
             mensaje = if (p == Pestana.AUTOMATICO) "Afinador automático. Toca Escuchar y pulsa una cuerda." else "Toca una cuerda cuando quieras."
         )
         hablar(if (p == Pestana.AUTOMATICO) "Afinador automático" else "Afinador de sonidos")
-    }
-
-    private fun alternarChasquidos() {
-        val nuevo = !estado.chasquidos
-        estado = estado.copy(chasquidos = nuevo)
-        if (!nuevo) pararChasquidos()
-        hablar(if (nuevo) "Chasquidos encendidos" else "Chasquidos apagados")
     }
 
     private fun alternarAvisosSonido() {
@@ -822,7 +812,6 @@ class MainActivity : ComponentActivity() {
         mantenerAuto.olvidar()
         mantenerGuiada.olvidar()
         avisoSilencio.reiniciar()
-        pararChasquidos()
         if (estado.escuchando || estado.escuchandoAuto) {
             estado = estado.copy(
                 escuchando = false,
@@ -891,7 +880,6 @@ class MainActivity : ComponentActivity() {
             autoSegura = false
         )
         hablar("Escuchando")
-        if (estado.chasquidos) arrancarChasquidos()
     }
 
     /**
@@ -947,7 +935,6 @@ class MainActivity : ComponentActivity() {
         pulsacionPendiente = false
 
         if (a.f0 <= 0.0 || a.estado == EstadoLectura.SILENCIO) {
-            ultimoCentsAuto = 0.0
             notaEstable.actualizar(ahora / 1000.0, -1, 0.0, false)
             val texto = silencioPersistente(a, ahora)
             if (texto != null && texto != ultimoSilencio) {
@@ -963,7 +950,6 @@ class MainActivity : ComponentActivity() {
         }
         avisoSilencio.reiniciar()
         if (a.estado == EstadoLectura.FUERA) {
-            ultimoCentsAuto = 0.0
             notaEstable.actualizar(ahora / 1000.0, -1, 0.0, false)
             // No se pinta nada de esta lectura: la pantalla se queda como estaba,
             // que es la ultima lectura buena. Se anota para no volver a adivinar.
@@ -1040,7 +1026,6 @@ class MainActivity : ComponentActivity() {
         // nota, se usa la de ahora.
         val centsVoz = if (est.ultimaSuavizada.isNaN()) cents else est.ultimaSuavizada
         val f0Voz = if (f0Mostrada > 0.0) objetivoCuerda * Math.pow(2.0, centsVoz / 1200.0) else f0Mostrada
-        ultimoCentsAuto = centsVoz
         diagnostico.anotar(
             para, objetivoCuerda, aviso, ahora, lectorArmado = ahora < lectorHastaMs,
             recorte = d.recorteUltimo, mediana = centsVoz
@@ -1190,34 +1175,6 @@ class MainActivity : ComponentActivity() {
         Aviso.NINGUNO -> "Casi"
         Aviso.SILENCIO -> "No te oigo."
         Aviso.INESTABLE -> "Lectura inestable, pulsa otra vez."
-    }
-
-    // --- chasquidos que se frenan al acercarse
-
-    private val tareaChasquido = object : Runnable {
-        override fun run() {
-            if (!estado.escuchandoAuto || !estado.chasquidos) return
-            val ritmo = Sonidos.ritmoChasquido(ultimoCentsAuto)
-            if (ritmo <= 0.0) {
-                reloj.postDelayed(this, 120L)
-                return
-            }
-            Reproductor.chasquido()
-            // El chasquido entra al microfono: se calla el aviso mientras dura
-            // el golpe y 10 ms mas. El analisis no se para. Con el tope de 8 por
-            // segundo son 144 ms por segundo.
-            sonidoPropioHastaMs = System.currentTimeMillis() + 8L + 10L
-            reloj.postDelayed(this, (1000.0 / ritmo).toLong().coerceAtLeast(70L))
-        }
-    }
-
-    private fun arrancarChasquidos() {
-        reloj.removeCallbacks(tareaChasquido)
-        reloj.post(tareaChasquido)
-    }
-
-    private fun pararChasquidos() {
-        reloj.removeCallbacks(tareaChasquido)
     }
 
     private fun detenerTodo() {

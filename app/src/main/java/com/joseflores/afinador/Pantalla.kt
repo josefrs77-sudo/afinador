@@ -69,7 +69,6 @@ data class EstadoUi(
     val voz: Boolean = false,
     val ventana: Ventana = Ventana.PRINCIPAL,
     val pestana: Pestana = Pestana.SONIDOS,
-    val chasquidos: Boolean = true,
     val avisosSonido: Boolean = true,
     val varianteAviso: VarianteAviso = VarianteAviso.NOTAS,
     val vozAuto: Boolean = false,
@@ -106,7 +105,6 @@ fun Pantalla(
     onBorrarRegistro: () -> Unit,
     onIrA: (Ventana) -> Unit,
     onIrAPestana: (Pestana) -> Unit,
-    onAlternarChasquidos: () -> Unit,
     onAlternarAvisosSonido: () -> Unit,
     onAlternarVozAuto: () -> Unit,
     onCambiarVarianteAviso: () -> Unit,
@@ -129,7 +127,7 @@ fun Pantalla(
                     )
                 estado.pestana == Pestana.AUTOMATICO ->
                     PantallaAutomatico(
-                        estado, onAlternarEscucha, onAlternarChasquidos,
+                        estado, onAlternarEscucha,
                         onAlternarAvisosSonido, onAlternarVozAuto, onCorregirAuto
                     )
                 else ->
@@ -267,33 +265,58 @@ private fun PantallaSonidos(
             fontWeight = FontWeight.Bold,
             modifier = Modifier.semantics { heading() }
         )
-        for ((indice, c) in estado.afinacion.cuerdas.withIndex()) {
-            val elegida = indice == estado.indiceCuerda
-            val sonando = elegida && estado.tonando
-            // El boton dice en cual de los dos estados esta: tono sonando o
-            // escuchando. Asi se sabe que hace el proximo toque sin adivinar.
-            val sufijo = when {
-                sonando -> ", tono sonando"
-                elegida && estado.escuchando -> ", escuchando"
-                elegida -> ", elegida"
-                else -> ""
-            }
-            val visible = when {
-                sonando -> "  (tono sonando)"
-                elegida && estado.escuchando -> "  (escuchando)"
-                elegida -> "  (elegida)"
-                else -> ""
-            }
-            Button(
-                onClick = { onElegirCuerda(indice) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(60.dp)
-                    .semantics {
-                        contentDescription = "Cuerda " + c.numero + ", " + c.nota + sufijo
-                    }
+        // De izquierda a derecha, tres por fila: con seis cuerdas son dos filas
+        // en vez de seis botones seguidos, y la pantalla se recorre en la mitad.
+        // Jose, 29 de diciembre: lo vio en otro afinador y lo quiere asi.
+        //
+        // El boton muestra "1 Mi 2", que es lo que cabe. La palabra "Cuerda" y
+        // el estado los dice el lector en la descripcion, asi que cada boton se
+        // sigue oyendo una sola vez y en orden, del 1 al 6. Con letra grande del
+        // sistema el texto de dentro se encoge hasta caber (RotuloQueCabe) y el
+        // nombre no se corta.
+        //
+        // La elegida va rellena y las otras solo con borde, como en la barra de
+        // abajo: se ve cual esta puesta sin gastar el sitio en "(elegida)".
+        for (fila in Rotulos.filas(estado.afinacion.cuerdas.size)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text("Cuerda " + c.numero + ": " + c.nota + visible, fontSize = 20.sp)
+                for (indice in fila) {
+                    val c = estado.afinacion.cuerdas[indice]
+                    val elegida = indice == estado.indiceCuerda
+                    val sonando = elegida && estado.tonando
+                    // El boton dice en cual de los dos estados esta: tono sonando
+                    // o escuchando. Asi se sabe que hace el proximo toque sin
+                    // adivinar. Se oye, no se ve: en el boton no cabe.
+                    val sufijo = when {
+                        sonando -> ", tono sonando"
+                        elegida && estado.escuchando -> ", escuchando"
+                        elegida -> ", elegida"
+                        else -> ""
+                    }
+                    val modificador = Modifier
+                        .weight(1f)
+                        .height(60.dp)
+                        .semantics { contentDescription = Rotulos.descripcion(c, sufijo) }
+                    if (elegida) {
+                        Button(
+                            onClick = { onElegirCuerda(indice) },
+                            modifier = modificador,
+                            contentPadding = RellenoDeBarra
+                        ) { RotuloQueCabe(Rotulos.corta(c), desde = 20f) }
+                    } else {
+                        OutlinedButton(
+                            onClick = { onElegirCuerda(indice) },
+                            modifier = modificador,
+                            contentPadding = RellenoDeBarra
+                        ) { RotuloQueCabe(Rotulos.corta(c), desde = 20f) }
+                    }
+                }
+                // Si la fila queda corta (cuatro o cinco cuerdas), los huecos que
+                // faltan se rellenan: asi los botones miden lo mismo en las dos
+                // filas y no bailan al pasar de una a otra.
+                repeat(Rotulos.POR_FILA - fila.size) { Spacer(Modifier.weight(1f)) }
             }
         }
 
@@ -627,15 +650,15 @@ private val RellenoDeBarra = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
  * de navegacion de Android con sus rotulos.
  */
 @Composable
-private fun RotuloQueCabe(texto: String) {
+private fun RotuloQueCabe(texto: String, desde: Float = 18f, hasta: Float = 9f) {
     val medidor = rememberTextMeasurer()
     val densidad = LocalDensity.current
     BoxWithConstraints {
         val disponible = maxWidth
-        val tamano = remember(texto, disponible, densidad.fontScale, densidad.density) {
+        val tamano = remember(texto, disponible, densidad.fontScale, densidad.density, desde, hasta) {
             val tope = with(densidad) { (disponible - 6.dp).toPx() }
-            var puntos = 18f
-            while (puntos > 9f) {
+            var puntos = desde
+            while (puntos > hasta) {
                 val ancho = medidor.measure(
                     AnnotatedString(texto),
                     style = TextStyle(fontSize = puntos.sp, fontWeight = FontWeight.Medium),
@@ -654,7 +677,6 @@ private fun RotuloQueCabe(texto: String) {
 private fun PantallaAutomatico(
     estado: EstadoUi,
     onAlternarEscucha: () -> Unit,
-    onAlternarChasquidos: () -> Unit,
     onAlternarAvisosSonido: () -> Unit,
     onAlternarVozAuto: () -> Unit,
     onCorregirAuto: (Int) -> Unit
@@ -715,37 +737,50 @@ private fun PantallaAutomatico(
                 }
             )
             Text("Si me equivoqué, toca la cuerda que es:", fontSize = 17.sp)
-            for ((indice, c) in estado.afinacion.cuerdas.withIndex()) {
-                val marcada = indice == estado.cuerdaAuto
-                OutlinedButton(
-                    onClick = { onCorregirAuto(indice) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
-                        .semantics {
-                            contentDescription = "Es la cuerda " + c.numero + ", " + c.nota + if (marcada) ", elegida" else ""
-                        }
+            // Lo mismo que en la pestana de sonidos: de izquierda a derecha y
+            // tres por fila, para que las dos pantallas se manejen igual.
+            for (fila in Rotulos.filas(estado.afinacion.cuerdas.size)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Text("Es " + c.nota + if (marcada) "  (elegida)" else "", fontSize = 18.sp)
+                    for (indice in fila) {
+                        val c = estado.afinacion.cuerdas[indice]
+                        val marcada = indice == estado.cuerdaAuto
+                        val modificador = Modifier
+                            .weight(1f)
+                            .height(52.dp)
+                            .semantics {
+                                contentDescription = Rotulos.descripcionAuto(c, marcada)
+                            }
+                        if (marcada) {
+                            Button(
+                                onClick = { onCorregirAuto(indice) },
+                                modifier = modificador,
+                                contentPadding = RellenoDeBarra
+                            ) { RotuloQueCabe(Rotulos.corta(c), desde = 18f) }
+                        } else {
+                            OutlinedButton(
+                                onClick = { onCorregirAuto(indice) },
+                                modifier = modificador,
+                                contentPadding = RellenoDeBarra
+                            ) { RotuloQueCabe(Rotulos.corta(c), desde = 18f) }
+                        }
+                    }
+                    repeat(Rotulos.POR_FILA - fila.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }
 
         Card {
             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                // Tres casillas independientes: con las tres marcadas hay sonido
+                // Dos casillas independientes: con las dos marcadas hay sonido
                 // y voz a la vez. Cada una dice en su etiqueta si esta marcada.
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(
-                        checked = estado.chasquidos,
-                        onCheckedChange = { onAlternarChasquidos() },
-                        modifier = Modifier.semantics {
-                            contentDescription = "Chasquidos del estrobo, " +
-                                if (estado.chasquidos) "marcada" else "desmarcada"
-                        }
-                    )
-                    Text("  Chasquidos del estrobo", fontSize = 18.sp)
-                }
+                //
+                // Los chasquidos del estrobo se fueron el 29 de diciembre: Jose,
+                // "el sonido del estroboscopico no aporta nada y hasta calla los
+                // sonidos de referencia, asi que hay que quitarlo". El estrobo
+                // que se ve se queda: no es lo mismo.
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(
                         checked = estado.avisosSonido,

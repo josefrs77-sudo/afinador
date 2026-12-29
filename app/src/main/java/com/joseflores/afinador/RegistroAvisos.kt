@@ -14,7 +14,6 @@ enum class MotivoSinSonido(val texto: String) {
     SORDERA_APP("sordera de la app"),
     SORDERA_LECTOR("sordera del lector"),
     AVISOS_APAGADOS("interruptor de avisos apagado"),
-    CHASQUIDOS_APAGADOS("chasquidos apagados"),
     CASCADA("corte por cascada de 6 en 5 s"),
     ANTICASCADA("anticascada de 400 ms"),
     NO_CAMBIO("no cambió el estado"),
@@ -90,7 +89,6 @@ class RegistroAvisos(private val maximo: Int = 12) {
             sorderaApp: Boolean = false,
             sorderaLector: Boolean = false,
             avisosApagados: Boolean = false,
-            chasquidosApagados: Boolean = false,
             cascada: Boolean = false,
             demasiadoSeguido: Boolean = false,
             cambio: Boolean = true,
@@ -100,7 +98,6 @@ class RegistroAvisos(private val maximo: Int = 12) {
             sorderaApp -> MotivoSinSonido.SORDERA_APP
             sorderaLector -> MotivoSinSonido.SORDERA_LECTOR
             avisosApagados -> MotivoSinSonido.AVISOS_APAGADOS
-            chasquidosApagados -> MotivoSinSonido.CHASQUIDOS_APAGADOS
             cascada -> MotivoSinSonido.CASCADA
             demasiadoSeguido -> MotivoSinSonido.ANTICASCADA
             !cambio -> MotivoSinSonido.NO_CAMBIO

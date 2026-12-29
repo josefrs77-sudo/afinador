@@ -85,7 +85,7 @@ object Avisos {
     /** Hay que bajar: un pitido mas agudo y solo. */
     val PITIDO_BAJAR = listOf(NotaAviso(1046.50, 120))
 
-    /** Afinada: dos pitidos iguales, el segundo largo. Se usan solo si no se sabe la cuerda. */
+    /** Afinada sin saber la cuerda: dos pitidos iguales, el segundo largo. En notas, tres notas que suben. */
     val PITIDO_AFINADA = listOf(NotaAviso(880.00, 90), NotaAviso(880.00, 140))
 
     /**
@@ -167,12 +167,18 @@ object Avisos {
         fs: Int = Sonidos.FS,
         objetivoHz: Double = 0.0
     ): FloatArray? {
+        // Afinada suena en la nota de la cuerda que se esta afinando, en LAS DOS
+        // variantes: dos toques, con la misma subida de octava y los mismos
+        // armonicos. Jose, 29 de diciembre: "el cambio de la nota de referencia
+        // va en las dos variantes, no solo en la de pitidos... en las dos, el
+        // aviso de afinada toca la nota de la cuerda dos veces, con la misma
+        // logica de octava y armonicos". De la variante solo salen su nivel y su
+        // separacion, que son los que ya tenia medidos cada una.
+        //
+        // Subir y bajar no cambian por saber la cuerda: en notas la secuencia que
+        // sube o baja, en pitido el agudo o el grave.
+        if (aviso == Aviso.AFINADA && objetivoHz > 0.0) return afinadaDeLaCuerda(objetivoHz, fs, variante)
         if (variante == VarianteAviso.PITIDO) {
-            // Afinada suena en la nota de la cuerda que se esta afinando: dos
-            // veces, para que sirva de referencia de oido. Jose, 29 de diciembre:
-            // "lo que hace Twangle es una nota larga con el sonido de la cuerda
-            // que esta afinada".
-            if (aviso == Aviso.AFINADA && objetivoHz > 0.0) return afinadaDeLaCuerda(objetivoHz, fs)
             val pitido = when (aviso) {
                 Aviso.BAJA -> PITIDO_SUBIR
                 Aviso.ALTA -> PITIDO_BAJAR
@@ -203,12 +209,20 @@ object Avisos {
      * Y por que se sube de octava: para que la mas grave de las tres caiga en la
      * zona que el altavoz si da. Se sube hasta [PISO_ACORDE_HZ] como minimo, o
      * sea dos octavas en el Mi grave (329,63) y una en el La (440).
+     *
+     * La subida de octava y los armonicos son iguales en las dos variantes. Lo
+     * unico que cambia es el nivel y la separacion entre los dos toques, que es
+     * lo que cada variante ya tenia medido: las notas a 0,15 y 30 ms, el pitido
+     * a 0,14 y 50 ms. La diferencia de nivel son 0,6 dB, o sea nada; se deja asi
+     * para no mover dos numeros que ya estaban medidos y probados.
      */
-    private fun afinadaDeLaCuerda(objetivoHz: Double, fs: Int): FloatArray {
+    private fun afinadaDeLaCuerda(objetivoHz: Double, fs: Int, variante: VarianteAviso): FloatArray {
         var f = objetivoHz
         while (f < PISO_ACORDE_HZ) f *= 2.0
         val notas = listOf(NotaAviso(f, 90, 1.0), NotaAviso(f, 140, 0.85))
-        return muestras(notas, fs, NIVEL_PITIDO, ARMONICOS_ACORDE, SEPARACION_PITIDO_MS)
+        val nivel = if (variante == VarianteAviso.PITIDO) NIVEL_PITIDO else NIVEL
+        val separacion = if (variante == VarianteAviso.PITIDO) SEPARACION_PITIDO_MS else SEPARACION_MS
+        return muestras(notas, fs, nivel, ARMONICOS_ACORDE, separacion)
     }
 
     /** Una nota con timbre de instrumento y envolvente suave, sin chasquido. */

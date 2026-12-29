@@ -346,24 +346,6 @@ class MotorTest {
     }
 
     @Test
-    fun losChasquidosSeFrenanAlAcercarse() {
-        assertEquals("afinada no hace chasquidos", 0.0, Sonidos.ritmoChasquido(0.0), 0.001)
-        assertEquals("menos de un cent tampoco", 0.0, Sonidos.ritmoChasquido(0.9), 0.001)
-        // Proporcional al error.
-        assertTrue(Sonidos.ritmoChasquido(2.0) < Sonidos.ritmoChasquido(4.0))
-        assertTrue(Sonidos.ritmoChasquido(4.0) < Sonidos.ritmoChasquido(7.0))
-        assertEquals("arriba del tope ya no sube", Sonidos.ritmoChasquido(30.0), Sonidos.ritmoChasquido(12.0), 0.001)
-        assertEquals("uno por cent, como el estrobo", 5.0, Sonidos.ritmoChasquido(5.0), 0.01)
-        assertEquals("a 3 cents, tres por segundo", 3.0, Sonidos.ritmoChasquido(3.0), 0.01)
-        assertEquals("tope de 8 por segundo", 8.0, Sonidos.ritmoChasquido(200.0), 0.01)
-        assertEquals("a 8 cents ya esta en el tope", 8.0, Sonidos.ritmoChasquido(8.0), 0.01)
-        // Y el chasquido existe, es corto y no es mudo.
-        val c = Sonidos.chasquido()
-        assertEquals("8 milisegundos", (0.008 * 48000).toInt(), c.size)
-        assertTrue("el chasquido no puede ser mudo", c.maxOf { abs(it) } > 0.2f)
-    }
-
-    @Test
     fun laVozDiceCuantoFalta() {
         // La cadencia: cada 10 arriba, cada 5 en el medio, cada 1 al final.
         assertEquals(40, Voz.nivel(45.0))
@@ -2070,5 +2052,129 @@ class MotorTest {
             assertTrue("sin sonido propio en notas: " + aviso, Avisos.muestras(aviso, VarianteAviso.NOTAS) == null)
             assertTrue("sin sonido propio en pitido: " + aviso, Avisos.muestras(aviso, VarianteAviso.PITIDO) == null)
         }
+    }
+
+    @Test
+    fun elAvisoDeAfinadaSuenaEnLaNotaDeLaCuerdaEnLasDosVariantes() {
+        // Jose, 29 de diciembre: "el cambio de la nota de referencia va en LAS
+        // DOS variantes, no solo en la de pitidos... en las dos, el aviso de
+        // afinada toca la nota de la cuerda dos veces, con la misma logica de
+        // octava y armonicos".
+        for (v in listOf(VarianteAviso.NOTAS, VarianteAviso.PITIDO)) {
+            val miGrave = Avisos.muestras(Aviso.AFINADA, v, 48000, 82.41)!!
+            assertEquals("el Mi grave, dos octavas arriba, en " + v, 329.64, fundamentalDe(miGrave), 3.0)
+            val la = Avisos.muestras(Aviso.AFINADA, v, 48000, 110.0)!!
+            assertEquals("el La, una octava arriba, en " + v, 440.0, fundamentalDe(la), 3.0)
+            val miAgudo = Avisos.muestras(Aviso.AFINADA, v, 48000, 329.63)!!
+            assertEquals("el Mi agudo se queda donde esta, en " + v, 329.63, fundamentalDe(miAgudo), 3.0)
+            assertEquals("dos toques en " + v, 2, contarToques(miGrave))
+            // El nivel es el de cada variante, que ya estaba medido.
+            val nivel = if (v == VarianteAviso.PITIDO) Avisos.NIVEL_PITIDO else Avisos.NIVEL
+            assertEquals("el nivel de " + v, nivel, valorEficaz(miGrave), 0.005)
+        }
+        // Saber la cuerda no cambia subir ni bajar, en ninguna de las dos.
+        for (v in listOf(VarianteAviso.NOTAS, VarianteAviso.PITIDO)) {
+            for (aviso in listOf(Aviso.BAJA, Aviso.ALTA)) {
+                assertTrue(
+                    "saber la cuerda no cambia " + aviso + " en " + v,
+                    Avisos.muestras(aviso, v, 48000, 82.41)!!.contentEquals(Avisos.muestras(aviso, v, 48000))
+                )
+            }
+        }
+        // Y sin saber la cuerda, las dos siguen con su aviso de siempre.
+        assertTrue(
+            "notas sin cuerda: las tres de siempre",
+            Avisos.muestras(Aviso.AFINADA, VarianteAviso.NOTAS, 48000, 0.0)!!.contentEquals(Avisos.muestras(Avisos.AFINADA))
+        )
+        assertTrue(
+            "pitido sin cuerda: los dos de siempre",
+            Avisos.muestras(Aviso.AFINADA, VarianteAviso.PITIDO, 48000, 0.0)!!.contentEquals(Avisos.muestras(Avisos.PITIDO_AFINADA, 48000, Avisos.NIVEL_PITIDO, Avisos.ARMONICOS_PITIDO, Avisos.SEPARACION_PITIDO_MS))
+        )
+    }
+
+    @Test
+    fun lasCuerdasSeRepartenEnFilasDeTresYSeLeenEnOrden() {
+        // Jose, 29 de diciembre: las cuerdas de izquierda a derecha, tres por
+        // fila. Seis cuerdas son dos filas de tres; el bajo de cinco, tres y
+        // dos; el de cuatro, dos y dos.
+        assertEquals(listOf(listOf(0, 1, 2), listOf(3, 4, 5)), Rotulos.filas(6))
+        assertEquals(listOf(listOf(0, 1, 2), listOf(3, 4)), Rotulos.filas(5))
+        assertEquals(listOf(listOf(0, 1), listOf(2, 3)), Rotulos.filas(4))
+        assertEquals(listOf(listOf(0, 1, 2)), Rotulos.filas(3))
+        assertEquals(listOf(listOf(0, 1)), Rotulos.filas(2))
+        assertEquals(listOf(listOf(0)), Rotulos.filas(1))
+        assertTrue("sin cuerdas no hay filas", Rotulos.filas(0).isEmpty())
+        for (n in 1..12) {
+            val filas = Rotulos.filas(n)
+            assertEquals("no se pierde ni se repite ninguna con " + n, n, filas.sumOf { it.size })
+            assertEquals("y salen en orden con " + n, (0 until n).toList(), filas.flatten())
+            for (f in filas) {
+                assertTrue("ninguna fila pasa de tres con " + n, f.size <= Rotulos.POR_FILA)
+            }
+            assertTrue(
+                "las filas quedan parejas con " + n,
+                filas.maxOf { it.size } - filas.minOf { it.size } <= 1
+            )
+        }
+    }
+
+    @Test
+    fun elBotonMuestraLoQueCabeYElLectorDiceLaFraseCompleta() {
+        // El boton dice "1 Mi 4"; el lector dice "Cuerda 1, Mi 4, elegida". La
+        // palabra "Cuerda" y el estado viven solo en lo que se oye, que es lo que
+        // deja sitio para que el nombre quepa con letra grande.
+        val miAgudo = Afinaciones.guitarra.cuerdas[5]
+        assertEquals(1, miAgudo.numero)
+        assertEquals("Mi 4", miAgudo.nota)
+        assertEquals("1 Mi 4", Rotulos.corta(miAgudo))
+        assertEquals("Cuerda 1, Mi 4", Rotulos.descripcion(miAgudo, ""))
+        assertEquals("Cuerda 1, Mi 4, elegida", Rotulos.descripcion(miAgudo, ", elegida"))
+        assertEquals("Cuerda 1, Mi 4, tono sonando", Rotulos.descripcion(miAgudo, ", tono sonando"))
+        assertEquals("Es la cuerda 1, Mi 4", Rotulos.descripcionAuto(miAgudo, false))
+        assertEquals("Es la cuerda 1, Mi 4, elegida", Rotulos.descripcionAuto(miAgudo, true))
+        // Y en todas las cuerdas de la guitarra: numero primero, sin la palabra.
+        for (c in Afinaciones.guitarra.cuerdas) {
+            assertTrue(
+                "empieza por el numero: " + c.nota,
+                Rotulos.corta(c).startsWith(c.numero.toString() + " ")
+            )
+            assertFalse("la palabra Cuerda no va en el boton", Rotulos.corta(c).contains("Cuerda"))
+            assertTrue(
+                "el lector si la dice: " + c.nota,
+                Rotulos.descripcion(c, "").startsWith("Cuerda " + c.numero + ", ")
+            )
+        }
+    }
+
+    /** Cuantos tramos con sonido tiene una muestra, en ventanas de 5 ms. */
+    private fun contarToques(m: FloatArray): Int {
+        val paso = 240
+        var tramos = 0
+        var dentro = false
+        var i = 0
+        while (i + paso <= m.size) {
+            var suma = 0.0
+            for (k in i until paso + i) suma += m[k].toDouble() * m[k]
+            if (sqrt(suma / paso) > 0.01) {
+                if (!dentro) { tramos++; dentro = true }
+            } else {
+                dentro = false
+            }
+            i += paso
+        }
+        return tramos
+    }
+
+    /** El valor eficaz de lo que suena, que es como se miden los niveles. */
+    private fun valorEficaz(m: FloatArray): Double {
+        var suma = 0.0
+        var cuentan = 0
+        for (v in m) {
+            if (v != 0f) {
+                suma += v.toDouble() * v
+                cuentan++
+            }
+        }
+        return if (cuentan == 0) 0.0 else sqrt(suma / cuentan)
     }
 }
