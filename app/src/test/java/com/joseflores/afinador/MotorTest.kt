@@ -204,9 +204,19 @@ class MotorTest {
         assertEquals(Aviso.AFINADA, e.actualizar(fuera, t + 360))
         e.actualizar(fuera, t + 480)
         e.actualizar(fuera, t + 600)
-        e.actualizar(fuera, t + 720)
-        e.actualizar(fuera, t + 840)
-        assertEquals("con cinco de nueve ya manda la nueva", Aviso.BAJA, e.actualizar(fuera, t + 960))
+        // La mediana de nueve y la EMA de encima: el estado cambia cuando la
+        // EMA se va de la banda de salida, no antes. Se cuenta en vez de
+        // fijarlo, para que el numero no se desincronice con las constantes.
+        var tFuera = t + 720L
+        var avisoFuera = Aviso.AFINADA
+        var cuadros = 0
+        while (avisoFuera != Aviso.BAJA && cuadros < 30) {
+            cuadros++
+            tFuera += 120L
+            avisoFuera = e.actualizar(fuera, tFuera)
+        }
+        assertEquals("la cuerda que se va acaba diciendo baja", Aviso.BAJA, avisoFuera)
+        assertTrue("y no tarda una eternidad: " + cuadros + " cuadros", cuadros <= 12)
     }
 
     @Test
@@ -1494,16 +1504,19 @@ class MotorTest {
             e.actualizar(lecturaConNivel(8.0, a2, 0.05), 1200)
         )
         assertTrue("y queda anotada la deriva", e.ultimaDeriva)
+        // Con la EMA de por medio lo que se exige no es que se quede clavado en
+        // "baja", sino que no se de la vuelta: la cuerda se esta apagando y sus
+        // cents se van solos. Decir "alta" ahi seria perseguir una deriva.
+        var t2 = 1300L
+        repeat(6) {
+            val v = e.actualizar(lecturaConNivel(8.0, a2, 0.05), t2)
+            assertTrue("con la cuerda muriendose no se dice alta: " + v, v != Aviso.ALTA)
+            t2 += 100L
+        }
         assertEquals(
-            "sigue en baja aunque los cents digan alta",
-            Aviso.BAJA,
-            e.actualizar(lecturaConNivel(8.0, a2, 0.05), 1300)
-        )
-        assertEquals("y sigue", Aviso.BAJA, e.actualizar(lecturaConNivel(8.0, a2, 0.05), 1400))
-        assertEquals(
-            "con una pulsacion nueva, la lectura manda otra vez",
+            "con la cuerda otra vez arriba, la lectura manda",
             Aviso.ALTA,
-            e.actualizar(lecturaConNivel(8.0, a2, 0.2), 1500)
+            e.actualizar(lecturaConNivel(8.0, a2, 0.2), 1900)
         )
         assertFalse("y sin caida ya no hay deriva", e.ultimaDeriva)
     }
@@ -1549,6 +1562,63 @@ class MotorTest {
             "si no se sabe que sono, lo dice",
             Sorderas.lineaDeVentana("ninguno", "multimedia", 3L).contains("la armó: no se pudo saber")
         )
+    }
+
+    @Test
+    fun elAtaqueNoEsLecturaYSostieneLoQueYaHabia() {
+        // Al pulsar, la cuerda arranca aguda y se asienta: el detector manda esos
+        // cuadros como silencio con la marca de ataque. Antes eso reiniciaba la
+        // mediana y el aviso en CADA pulsacion, asi que el primer numero que
+        // decia la app era el del ataque, y la mediana arrancaba de cero con lo
+        // que ya se estaba moviendo. Twangle sostiene la lectura (PitchSmoother,
+        // los cuadros de asentamiento no leen).
+        val a2 = Musica.frecuencia(45)
+        val e = Estabilidad(Musica.bandaEntra(a2), Musica.bandaSale(a2), Musica.sostenidoMs(a2))
+        var t = 1000L
+        repeat(9) { e.actualizar(lectura(1.0, a2), t); t += 50 }
+        assertEquals(Aviso.AFINADA, e.actualizar(lectura(1.0, a2), t))
+        val medianaAntes = e.ultimaMediana
+        val suaveAntes = e.ultimaSuavizada
+        val ataque = Analisis(
+            EstadoLectura.SILENCIO, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.1, 0.2,
+            "descartando el ataque", 8192, 48000, enAtaque = true
+        )
+        assertEquals("durante el ataque sigue diciendo lo mismo", Aviso.AFINADA, e.actualizar(ataque, t + 50))
+        assertEquals("y la mediana no se toca", medianaAntes, e.ultimaMediana, 0.0001)
+        assertEquals("ni la EMA", suaveAntes, e.ultimaSuavizada, 0.0001)
+        // Y el ataque no cuenta como nota perdida: seiscientos milisegundos de
+        // ataque seguidos no borran nada.
+        var t2 = t + 100L
+        repeat(12) { e.actualizar(ataque, t2); t2 += 50L }
+        assertEquals("el ataque no borra el aviso", Aviso.AFINADA, e.actualizar(ataque, t2))
+        assertEquals("ni la mediana", medianaAntes, e.ultimaMediana, 0.0001)
+    }
+
+    @Test
+    fun laEmaSuavizaElEscalonYSaltaSoloSiEsOtraNota() {
+        // Mediana y despues EMA, como Twangle (alfa 0,3). La mediana quita el
+        // pico de un cuadro; la EMA quita el escalon que queda, que es lo que
+        // llegaba a la voz. Un salto de mas de 50 cents es otra nota y entra de
+        // golpe, sin arrastrarse medio segundo.
+        val a2 = Musica.frecuencia(45)
+        val e = Estabilidad(Musica.bandaEntra(a2), Musica.bandaSale(a2), Musica.sostenidoMs(a2))
+        var t = 1000L
+        repeat(Estabilidad.MEDIANA_LECTURAS) { e.actualizar(lectura(0.0, a2), t); t += 50L }
+        assertEquals("de entrada la EMA es la lectura", 0.0, e.ultimaSuavizada, 0.0001)
+        // La mediana tarda cinco lecturas en moverse; la EMA, detras, da el
+        // escalon partido en vez de llegar entero a la voz.
+        var t2 = t
+        repeat(5) { e.actualizar(lectura(10.0, a2), t2); t2 += 50L }
+        assertEquals("con cinco la mediana ya es diez", 10.0, e.ultimaMediana, 0.0001)
+        assertEquals("y la EMA solo un 30 % del escalon", 3.0, e.ultimaSuavizada, 0.0001)
+        repeat(Estabilidad.MEDIANA_LECTURAS) { e.actualizar(lectura(10.0, a2), t2); t2 += 50L }
+        assertTrue(
+            "y llega detras, sin saltar: " + e.ultimaSuavizada,
+            e.ultimaSuavizada in 9.0..10.0
+        )
+        // Sesenta cents de golpe es otra nota.
+        repeat(Estabilidad.MEDIANA_LECTURAS) { e.actualizar(lectura(70.0, a2), t2); t2 += 50L }
+        assertEquals("otra nota entra de golpe", 70.0, e.ultimaSuavizada, 0.5)
     }
 
     @Test

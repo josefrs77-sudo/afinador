@@ -31,8 +31,11 @@ class Estabilidad(
     /** Lecturas seguidas dentro de la banda desde la ultima pulsacion. */
     private var lecturasDentro = 0
 
-    /** Nivel (dBFS) de la lectura con la que se puso el aviso que hay ahora. */
-    private var nivelDelAviso = 0.0
+    /**
+     * Nivel (dBFS) mas alto desde la ultima pulsacion: la referencia contra la
+     * que se mide si la cuerda se esta muriendo. NaN mientras no hay ninguna.
+     */
+    private var nivelDelAviso = Double.NaN
 
     /**
      * La mediana con la que se decidio el ultimo aviso: EL numero de la app.
@@ -49,6 +52,20 @@ class Estabilidad(
     var ultimaMediana: Double = Double.NaN
         private set
 
+    /**
+     * La mediana pasada por la EMA: EL numero que decide el aviso y el que
+     * dicen la voz y el pitido.
+     *
+     * La mediana quita los picos de un cuadro; la EMA quita el temblor que
+     * queda. Twangle hace las dos cosas en ese orden (PitchSmoother: mediana de
+     * 5 y despues alfa 0,3). Nosotros solo teniamos la mediana, y su escalon
+     * llegaba tal cual a la voz: eso es lo que Jose oia como vaiven.
+     *
+     * Vale NaN cuando todavia no hay ninguna lectura de esta nota.
+     */
+    var ultimaSuavizada: Double = Double.NaN
+        private set
+
     companion object {
         /**
          * Cuantas lecturas entran en la mediana. Nueve, no cinco: la ventana
@@ -56,6 +73,16 @@ class Estabilidad(
          * recien pulsada se queda dentro.
          */
         const val MEDIANA_LECTURAS = 9
+
+        /** Peso de la lectura nueva en la EMA. El de Twangle (PitchSmoother.kt:383). */
+        const val ALFA_EMA = 0.3
+
+        /**
+         * Si la mediana se va mas de esto de la EMA, la EMA salta en vez de
+         * arrastrarse: es otra nota, no temblor. El de Twangle es 50 cents
+         * (PitchSmoother.kt:384).
+         */
+        const val SALTO_EMA_CENTS = 50.0
     }
 
     /**
@@ -73,6 +100,7 @@ class Estabilidad(
         reiniciarAviso()
         historial.clear()
         ultimaMediana = Double.NaN
+        ultimaSuavizada = Double.NaN
     }
 
     /**
@@ -93,19 +121,44 @@ class Estabilidad(
         desdeCerca = 0L
         desdeInestableMs = 0L
         ultimaValida = 0L
-        nivelDelAviso = 0.0
+        nivelDelAviso = Double.NaN
         lecturasDentro = 0
     }
 
     /** Deja el aviso en NUEVO y se acuerda del nivel que lo puso. */
     private fun fijar(nuevo: Aviso, nivelDb: Double): Aviso {
         estado = nuevo
-        if (!nivelDb.isNaN()) nivelDelAviso = nivelDb
+        // La referencia es el nivel mas alto desde la ultima pulsacion, no el de
+        // la ultima vez que cambio el aviso: si se actualizara con cada cambio,
+        // la primera lectura de la caida rebajaria la referencia y la guardia de
+        // deriva se apagaria sola justo cuando hace falta.
+        if (!nivelDb.isNaN() && (nivelDelAviso.isNaN() || nivelDb > nivelDelAviso)) nivelDelAviso = nivelDb
         return nuevo
     }
 
     fun actualizar(a: Analisis, ahoraMs: Long, pulsacionNueva: Boolean = false): Aviso {
-        if (pulsacionNueva) lecturasDentro = 0
+        if (pulsacionNueva) {
+            lecturasDentro = 0
+            // Pulsacion nueva: la referencia de nivel se toma otra vez, que la
+            // cuerda de antes ya no suena.
+            nivelDelAviso = Double.NaN
+        }
+        // El ataque no es lectura, y va ANTES que el silencio: el detector manda
+        // los cuadros del ataque como silencio con la marca puesta, asi que con
+        // el orden de antes cada pulsacion reiniciaba la mediana y el aviso, y
+        // la app volvia a promediar con lo que ya se estaba moviendo. Ese era el
+        // primer numero que decia.
+        //
+        // Twangle hace lo mismo: los cuadros de asentamiento no empiezan ni
+        // mueven la lectura (PitchSmoother, 9 cuadros de 21 ms = 190 ms;
+        // FundamentalLead SETTLE_FRAMES). Se sostiene el aviso que ya habia, sin
+        // tocar la mediana ni la EMA, y se renueva la marca de señal viva para
+        // que el ataque no cuente como nota perdida. Una cuerda afinada que se
+        // vuelve a pulsar sigue diciendo "afinada" durante su ataque.
+        if (a.enAtaque) {
+            ultimaValida = ahoraMs
+            return estado
+        }
         if (a.estado == EstadoLectura.SILENCIO || (ultimaValida > 0L && ahoraMs - ultimaValida > 1500L)) {
             reiniciar()
             return Aviso.SILENCIO
@@ -130,8 +183,16 @@ class Estabilidad(
         // unos 100 ms en vez de 55 y el vaiven se queda dentro.
         while (historial.size > MEDIANA_LECTURAS) historial.removeFirst()
         val ordenadas = historial.sorted()
-        val cents = ordenadas[ordenadas.size / 2]
-        ultimaMediana = cents
+        val mediana = ordenadas[ordenadas.size / 2]
+        ultimaMediana = mediana
+        // La EMA, con salto cuando la mediana se va lejos: eso es otra nota, y
+        // arrastrarse hasta ella seria mentir durante medio segundo.
+        ultimaSuavizada = when {
+            ultimaSuavizada.isNaN() -> mediana
+            abs(mediana - ultimaSuavizada) > SALTO_EMA_CENTS -> mediana
+            else -> ultimaSuavizada + ALFA_EMA * (mediana - ultimaSuavizada)
+        }
+        val cents = ultimaSuavizada
 
         if (estado == Aviso.AFINADA && abs(cents) <= bandaSale) {
             return Aviso.AFINADA
@@ -143,18 +204,18 @@ class Estabilidad(
         // persigue una deriva que no es de la clavija.
         val nivelDb = if (a.rmsEntrada > 0.0) PisoRuido.nivelDb(a.rmsEntrada) else Double.NaN
         val cercaDeLaPuerta = nivelDb - a.puertaDb < Umbral.CAIDA_CERCA_DB
-        ultimaDeriva = !nivelDb.isNaN() && estado != Aviso.SILENCIO && cercaDeLaPuerta &&
-            nivelDb < nivelDelAviso - Umbral.CAIDA_DB
+        ultimaDeriva = !nivelDb.isNaN() && !nivelDelAviso.isNaN() && estado != Aviso.SILENCIO &&
+            cercaDeLaPuerta && nivelDb < nivelDelAviso - Umbral.CAIDA_DB
 
         // Y se cumple lo que dice el comentario de arriba. La guardia se
         // calculaba y no se usaba, y por eso Jose oia "sube" y "baja" con la
         // misma cuerda ya apagandose (28 de diciembre). Mientras la cuerda se
         // muere no se cambia de direccion: el aviso se queda en el que estaba.
-        // No se congela todo: entrar en la banda sigue su curso, y una
-        // pulsacion nueva vuelve a dejar mandar a la lectura.
-        if (ultimaDeriva && abs(cents) > bandaEntra &&
-            (estado == Aviso.BAJA || estado == Aviso.ALTA)
-        ) {
+        // Tampoco se sale de "casi" hacia una direccion con la cuerda muriendose:
+        // pasar de baja a casi y de ahi a alta es el mismo vaiven con un paso
+        // mas. No se congela todo: entrar en la banda sigue su curso, y con la
+        // cuerda otra vez arriba la lectura vuelve a mandar.
+        if (ultimaDeriva && abs(cents) > bandaEntra && estado != Aviso.SILENCIO) {
             return estado
         }
 

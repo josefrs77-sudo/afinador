@@ -1030,7 +1030,7 @@ class MainActivity : ComponentActivity() {
         // banda en +-3 cents las dos se contradedian en el mismo instante (Jose,
         // 28 de diciembre). Si todavia no hay mediana, la primera lectura de la
         // nota, se usa la de ahora.
-        val centsVoz = if (est.ultimaMediana.isNaN()) cents else est.ultimaMediana
+        val centsVoz = if (est.ultimaSuavizada.isNaN()) cents else est.ultimaSuavizada
         val f0Voz = if (f0Mostrada > 0.0) objetivoCuerda * Math.pow(2.0, centsVoz / 1200.0) else f0Mostrada
         ultimoCentsAuto = centsVoz
         diagnostico.anotar(
@@ -1258,7 +1258,7 @@ class MainActivity : ComponentActivity() {
         if (aviso != ultimoAviso || contador % 40 == 0) {
             diagnostico.anotar(
                 a, objetivo, aviso, ahora, lectorArmado = ahora < lectorHastaMs,
-                recorte = d.recorteUltimo, manteniendo = !fiable, mediana = e.ultimaMediana
+                recorte = d.recorteUltimo, manteniendo = !fiable, mediana = e.ultimaSuavizada
             )
         }
         // Sin lectura, el mensaje sale solo cuando la condicion dura: un aviso
@@ -1281,7 +1281,7 @@ class MainActivity : ComponentActivity() {
         // misma que suena y la que dice la voz. Si todavia no hay mediana, la
         // lectura de ahora.
         val centsAhora = when {
-            !e.ultimaMediana.isNaN() -> e.ultimaMediana
+            !e.ultimaSuavizada.isNaN() -> e.ultimaSuavizada
             a.f0 > 0.0 -> Musica.cents(a.f0, objetivo)
             else -> 0.0
         }
