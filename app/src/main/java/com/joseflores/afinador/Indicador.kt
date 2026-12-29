@@ -50,15 +50,13 @@ fun IndicadorAfinacion(
     val tenue = Color(0xFF4A4A55)
 
     val hayLectura = aviso == Aviso.BAJA || aviso == Aviso.ALTA || aviso == Aviso.AFINADA ||
-        aviso == Aviso.NINGUNO || aviso == Aviso.OCTAVA_ABAJO || aviso == Aviso.OCTAVA_ARRIBA
+        aviso == Aviso.NINGUNO
     val afinada = aviso == Aviso.AFINADA
     val colorAguja = if (afinada) verde else amarillo
     val limite = 50.0
     val dentro = cents.coerceIn(-limite, limite)
     val texto = when {
         aviso == Aviso.SILENCIO || aviso == Aviso.INESTABLE -> "-"
-        aviso == Aviso.OCTAVA_ABAJO -> "octava abajo"
-        aviso == Aviso.OCTAVA_ARRIBA -> "octava arriba"
         afinada -> "0"
         else -> (cents.roundToInt()).toString()
     }

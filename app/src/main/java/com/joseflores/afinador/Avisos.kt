@@ -29,6 +29,12 @@ data class NotaAviso(val frecuencia: Double, val ms: Int, val peso: Double = 1.0
  * El contorno va con la direccion de la clavija: sube cuando hay que subir,
  * baja cuando hay que bajar, y las tres notas ascendentes solo salen al final,
  * cuando queda afinada.
+ *
+ * El aviso de octava se fue el 28 de diciembre: Jose, "no necesito mas sonidos,
+ * con solo tres: cuerda arriba, cuerda abajo y afinada". Nunca llego a sonar
+ * (ver [Octava]): el detector pliega la octava antes de clasificar, asi que una
+ * lectura una octava arriba o abajo se dice como "sube" o "baja" y se sigue
+ * afinando.
  */
 object Avisos {
 
@@ -51,13 +57,6 @@ object Avisos {
         NotaAviso(783.99, 240, 0.90)
     )
 
-    /** Octava equivocada: baja, sube, y una nota larga abajo. */
-    val OCTAVA = listOf(
-        NotaAviso(523.25, 90, 1.0),
-        NotaAviso(440.00, 90, 0.85),
-        NotaAviso(349.23, 200, 0.90)
-    )
-
     /**
      * La variante de pitido: una nota sola por aviso, sin armonicos.
      *
@@ -78,9 +77,6 @@ object Avisos {
 
     /** Afinada: dos pitidos iguales, el segundo largo. */
     val PITIDO_AFINADA = listOf(NotaAviso(587.33, 90), NotaAviso(587.33, 140))
-
-    /** Octava equivocada: dos pitidos que bajan. */
-    val PITIDO_OCTAVA = listOf(NotaAviso(587.33, 120), NotaAviso(392.00, 120))
 
     /**
      * Fuerza de la variante de pitido, medida como valor eficaz.
@@ -151,7 +147,6 @@ object Avisos {
                 Aviso.BAJA -> PITIDO_SUBIR
                 Aviso.ALTA -> PITIDO_BAJAR
                 Aviso.AFINADA -> PITIDO_AFINADA
-                Aviso.OCTAVA_ABAJO, Aviso.OCTAVA_ARRIBA -> PITIDO_OCTAVA
                 else -> return null
             }
             return muestras(pitido, fs, NIVEL_PITIDO, ARMONICOS_PITIDO, SEPARACION_PITIDO_MS)
@@ -160,7 +155,6 @@ object Avisos {
             Aviso.BAJA -> SUBIR
             Aviso.ALTA -> BAJAR
             Aviso.AFINADA -> AFINADA
-            Aviso.OCTAVA_ABAJO, Aviso.OCTAVA_ARRIBA -> OCTAVA
             else -> return null
         }
         return muestras(notas, fs)

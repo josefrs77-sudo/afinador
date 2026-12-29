@@ -557,7 +557,6 @@ class MotorTest {
         assertTrue(Sonidos.avisoSubir().isNotEmpty())
         assertTrue(Sonidos.avisoBajar().isNotEmpty())
         assertTrue(Sonidos.avisoAfinada().isNotEmpty())
-        assertTrue(Sonidos.avisoOctava().isNotEmpty())
         // Bajar y subir tienen que sonar distinto, o de nada sirve el aviso.
         assertTrue(!Sonidos.avisoSubir().contentEquals(Sonidos.avisoBajar()))
     }
@@ -1693,13 +1692,22 @@ class MotorTest {
     }
 
     @Test
-    fun elAvisoDeCasiVuelveANoSonar() {
-        // Jose lo pidio el 28 de diciembre: "creo que no hace falta, lo dejariamos
-        // para un aviso por voz tal vez". La voz lo sigue diciendo; el sonido no.
-        assertEquals("quedan cuatro avisos con sonido", 4, listOf(Avisos.SUBIR, Avisos.BAJAR, Avisos.AFINADA, Avisos.OCTAVA).size)
-        val todas = (Avisos.SUBIR + Avisos.BAJAR + Avisos.AFINADA + Avisos.OCTAVA).map { it.frecuencia }
+    fun elAvisoDeCasiYElDeOctavaNoSuenan() {
+        // Jose lo pidio el 28 de diciembre: del casi, "creo que no hace falta, lo
+        // dejariamos para un aviso por voz tal vez"; de la octava, "no necesito
+        // mas sonidos, con solo tres: cuerda arriba, cuerda abajo y afinada".
+        // La voz los sigue diciendo; el sonido no.
+        assertEquals(
+            "quedan tres avisos con sonido",
+            3,
+            listOf(Avisos.SUBIR, Avisos.BAJAR, Avisos.AFINADA).size
+        )
+        val todas = (Avisos.SUBIR + Avisos.BAJAR + Avisos.AFINADA).map { it.frecuencia }
         assertFalse("y ninguna es el Re 5 que tenia el casi", todas.contains(587.33))
-        assertTrue("las cuatro siguen generandose", Sonidos.avisoSubir().isNotEmpty() && Sonidos.avisoOctava().isNotEmpty())
+        assertTrue(
+            "los tres siguen generandose",
+            Sonidos.avisoSubir().isNotEmpty() && Sonidos.avisoAfinada().isNotEmpty()
+        )
     }
 
     @Test
@@ -1843,7 +1851,7 @@ class MotorTest {
     fun elPitidoSuenaDistintoDeLasNotasYMasCorto() {
         // La variante tiene que cambiar lo que suena, no solo la etiqueta: el
         // mismo aviso dicho de dos formas, y el pitido mas corto que las notas.
-        for (aviso in listOf(Aviso.BAJA, Aviso.ALTA, Aviso.AFINADA, Aviso.OCTAVA_ABAJO)) {
+        for (aviso in listOf(Aviso.BAJA, Aviso.ALTA, Aviso.AFINADA)) {
             val notas = Avisos.muestras(aviso, VarianteAviso.NOTAS)!!
             val pitido = Avisos.muestras(aviso, VarianteAviso.PITIDO)!!
             assertTrue(

@@ -9,7 +9,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /** Lo que la app puede decir de una cuerda en un instante. */
-enum class EstadoLectura { SILENCIO, BAJA, ALTA, CERCA, OCTAVA_ABAJO, OCTAVA_ARRIBA, FUERA }
+enum class EstadoLectura { SILENCIO, BAJA, ALTA, CERCA, FUERA }
 
 data class Parcial(val frecuencia: Double, val amplitud: Double)
 

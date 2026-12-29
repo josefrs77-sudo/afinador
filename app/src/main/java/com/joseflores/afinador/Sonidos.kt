@@ -58,9 +58,6 @@ object Sonidos {
 
     fun avisoAfinadaDoble(): FloatArray = unir(bip(880.0, 80), silencio(50), bip(880.0, 80))
 
-    /** Octava equivocada: su propio ritmo, para no confundirlo con los otros. */
-    fun avisoOctava(): FloatArray = Avisos.muestras(Avisos.OCTAVA)
-
     /**
      * El aviso que toca, en la variante elegida (notas o pitido). null cuando
      * ese aviso no tiene sonido propio.

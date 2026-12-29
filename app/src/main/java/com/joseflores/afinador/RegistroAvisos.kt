@@ -77,8 +77,6 @@ class RegistroAvisos(private val maximo: Int = 12) {
             Aviso.AFINADA -> "Afinada"
             Aviso.NINGUNO -> "Casi"
             Aviso.INESTABLE -> "Inestable"
-            Aviso.OCTAVA_ABAJO -> "Octava abajo"
-            Aviso.OCTAVA_ARRIBA -> "Octava arriba"
             Aviso.SILENCIO -> "Silencio"
         }
 

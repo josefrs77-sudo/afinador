@@ -1175,8 +1175,6 @@ class MainActivity : ComponentActivity() {
         Aviso.NINGUNO -> "Casi"
         Aviso.SILENCIO -> "No te oigo."
         Aviso.INESTABLE -> "Lectura inestable, pulsa otra vez."
-        Aviso.OCTAVA_ABAJO -> "Estas una octava abajo"
-        Aviso.OCTAVA_ARRIBA -> "Estas una octava arriba"
     }
 
     // --- chasquidos que se frenan al acercarse
@@ -1413,8 +1411,6 @@ class MainActivity : ComponentActivity() {
         Aviso.BAJA -> "Esta baja"
         Aviso.ALTA -> "Esta alta"
         Aviso.AFINADA -> "Afinada"
-        Aviso.OCTAVA_ABAJO -> "Estas una octava abajo"
-        Aviso.OCTAVA_ARRIBA -> "Estas una octava arriba"
         Aviso.INESTABLE -> "Lectura inestable, toca de nuevo"
         Aviso.SILENCIO -> mensajeSilencio(a)
         Aviso.NINGUNO -> "Casi"
@@ -1437,7 +1433,6 @@ class MainActivity : ComponentActivity() {
             Aviso.BAJA -> "subir"
             Aviso.ALTA -> "bajar"
             Aviso.AFINADA -> "afinada"
-            Aviso.OCTAVA_ABAJO, Aviso.OCTAVA_ARRIBA -> "octava"
             else -> null
         }
         if (sonido == null) return Sonado(0L, null, false)

@@ -3,7 +3,7 @@ package com.joseflores.afinador
 import kotlin.math.abs
 
 /** Lo que la app termina avisando: ya con histeresis y confirmacion sostenida. */
-enum class Aviso { NINGUNO, BAJA, ALTA, AFINADA, OCTAVA_ABAJO, OCTAVA_ARRIBA, SILENCIO, INESTABLE }
+enum class Aviso { NINGUNO, BAJA, ALTA, AFINADA, SILENCIO, INESTABLE }
 
 /**
  * Convierte lecturas sueltas en un aviso estable.
