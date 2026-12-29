@@ -31,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -230,13 +231,32 @@ private fun PantallaSonidos(
                 contentDescription = estado.mensaje
             }
         )
-        IndicadorAfinacion(
-            cents = estado.cents,
-            aviso = estado.aviso,
-            bandaEntra = Musica.bandaEntra(Musica.frecuencia(cuerda.midi))
-        )
-        if (estado.detalle.isNotEmpty()) {
-            Text(text = estado.detalle, fontSize = 18.sp)
+        // La aguja y su numero son una sola parada para el lector de pantalla:
+        // lo que la aguja dibuja (el lado, el centro) y el numero, en una frase.
+        // Antes no se leia nada de aqui, porque el indicador esta dibujado y se
+        // marcaba como decorado a proposito. Jose lo pregunto el 29 de
+        // diciembre. Una parada y una frase: ni dos veces lo mismo ni un toque
+        // de mas.
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .semantics(mergeDescendants = true) {
+                    contentDescription = Rotulos.indicador(estado.aviso, estado.cents, estado.detalle)
+                }
+        ) {
+            IndicadorAfinacion(
+                cents = estado.cents,
+                aviso = estado.aviso,
+                bandaEntra = Musica.bandaEntra(Musica.frecuencia(cuerda.midi))
+            )
+            if (estado.detalle.isNotEmpty()) {
+                // Su texto ya va en la frase de arriba.
+                Text(
+                    text = estado.detalle,
+                    fontSize = 18.sp,
+                    modifier = Modifier.clearAndSetSemantics { }
+                )
+            }
         }
         if (estado.error.isNotEmpty()) {
             Text(
@@ -703,14 +723,28 @@ private fun PantallaAutomatico(
                 contentDescription = estado.mensaje
             }
         )
-        Estrobo(
-            cents = estado.cents,
-            hayLectura = estado.aviso == Aviso.BAJA || estado.aviso == Aviso.ALTA ||
-                estado.aviso == Aviso.AFINADA || estado.aviso == Aviso.NINGUNO,
-            afinada = estado.aviso == Aviso.AFINADA
-        )
-        if (estado.detalle.isNotEmpty()) {
-            Text(text = estado.detalle, fontSize = 18.sp)
+        // Igual que en la pestana de sonidos: el estrobo dibujado y su numero,
+        // en una sola parada y una sola frase.
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .semantics(mergeDescendants = true) {
+                    contentDescription = Rotulos.indicador(estado.aviso, estado.cents, estado.detalle)
+                }
+        ) {
+            Estrobo(
+                cents = estado.cents,
+                hayLectura = estado.aviso == Aviso.BAJA || estado.aviso == Aviso.ALTA ||
+                    estado.aviso == Aviso.AFINADA || estado.aviso == Aviso.NINGUNO,
+                afinada = estado.aviso == Aviso.AFINADA
+            )
+            if (estado.detalle.isNotEmpty()) {
+                Text(
+                    text = estado.detalle,
+                    fontSize = 18.sp,
+                    modifier = Modifier.clearAndSetSemantics { }
+                )
+            }
         }
 
         Button(

@@ -1,5 +1,8 @@
 package com.joseflores.afinador
 
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
 /**
  * Como se reparten y como se nombran los botones de cuerda.
  *
@@ -53,6 +56,32 @@ object Rotulos {
     /** Lo que dice el lector en la pestana de sonidos: "Cuerda 1, Mi 2, elegida". */
     fun descripcion(c: Cuerda, sufijo: String): String =
         "Cuerda " + c.numero + ", " + c.nota + sufijo
+
+    /**
+     * Lo que dice el lector de pantalla al llegar al indicador del afinador.
+     *
+     * Una sola frase con lo que la aguja muestra y el numero, porque lo que hay
+     * dentro del indicador esta dibujado y no es un nodo accesible
+     * (Indicador.kt:35-37). El numero va sin signo: el lado ya lo dice la
+     * palabra.
+     */
+    fun indicador(aviso: Aviso, cents: Double, detalle: String): String {
+        val cuantos = abs(cents).roundToInt()
+        val frase = when (aviso) {
+            Aviso.AFINADA -> "Indicador en el centro, afinada"
+            Aviso.BAJA -> "Indicador a la izquierda, " + cuantos + " cents baja"
+            Aviso.ALTA -> "Indicador a la derecha, " + cuantos + " cents alta"
+            Aviso.NINGUNO -> "Indicador casi en el centro, " + cuantos + " cents"
+            Aviso.SILENCIO, Aviso.INESTABLE -> "Indicador sin lectura"
+        }
+        // Del detalle solo se usa la frecuencia: los cents ya van dichos.
+        val hz = if (detalle.endsWith(" Hz") && detalle.contains(", ")) {
+            detalle.substringAfter(", ")
+        } else {
+            detalle
+        }
+        return if (hz.isEmpty()) frase + "." else frase + ", " + hz + "."
+    }
 
     /** Lo que dice el lector al corregir la cuerda en automatico: "Es la cuerda 1, Mi 2". */
     fun descripcionAuto(c: Cuerda, marcada: Boolean): String =

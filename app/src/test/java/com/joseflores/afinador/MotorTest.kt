@@ -2319,6 +2319,35 @@ class MotorTest {
         assertEquals("estrobo", VarianteAviso.ESTROBO.nombre)
     }
 
+    @Test
+    fun elIndicadorDiceElLadoYElNumeroEnUnaSolaFrase() {
+        // Lo que la aguja dibuja no lo lee el lector de pantalla: se dice en una
+        // sola frase, con el numero sin signo porque el lado ya lo dice la
+        // palabra, y con la frecuencia del detalle sin repetir los cents. Jose
+        // lo pregunto el 29 de diciembre.
+        assertEquals(
+            "Indicador a la izquierda, 12 cents baja, 82.4 Hz.",
+            Rotulos.indicador(Aviso.BAJA, -12.4, "+12 cents, 82.4 Hz")
+        )
+        assertEquals(
+            "Indicador a la derecha, 8 cents alta.",
+            Rotulos.indicador(Aviso.ALTA, 7.6, "")
+        )
+        assertEquals(
+            "Indicador en el centro, afinada, 82.4 Hz.",
+            Rotulos.indicador(Aviso.AFINADA, 2.0, "+2 cents, 82.4 Hz")
+        )
+        assertEquals("Indicador sin lectura.", Rotulos.indicador(Aviso.SILENCIO, 0.0, ""))
+        assertEquals("Indicador sin lectura.", Rotulos.indicador(Aviso.INESTABLE, 3.0, ""))
+        assertEquals(
+            "Indicador casi en el centro, 41 cents.",
+            Rotulos.indicador(Aviso.NINGUNO, -41.0, "")
+        )
+        // Los cents no se dicen dos veces.
+        val frase = Rotulos.indicador(Aviso.BAJA, -12.4, "+12 cents, 82.4 Hz")
+        assertEquals("una vez los cents", 1, Regex("cents").findAll(frase).count())
+    }
+
     /** Cuantos tramos con sonido tiene una muestra, en ventanas de 5 ms. */
     private fun contarToques(m: FloatArray): Int {
         val paso = 240
