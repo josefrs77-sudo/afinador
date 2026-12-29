@@ -1013,7 +1013,6 @@ class MainActivity : ComponentActivity() {
         // una cuerda floja o un armonico no deben cambiar de cuerda la pantalla.
         val f0Mostrada = if (cuerdaFijada >= 0) Octava.contraObjetivo(a.f0, objetivoCuerda) else a.f0
         val cents = Musica.cents(f0Mostrada, objetivoCuerda)
-        ultimoCentsAuto = cents
         val banda = Musica.bandaEntra(objetivoCuerda)
         val estadoLectura = when {
             cents < -banda -> EstadoLectura.BAJA
@@ -1023,7 +1022,19 @@ class MainActivity : ComponentActivity() {
         val para = a.copy(estado = estadoLectura, cents = cents)
         val est = estabilidadAuto ?: return
         val aviso = est.actualizar(para, ahora, pulsacionNueva = dePulsacion)
-        diagnostico.anotar(para, objetivoCuerda, aviso, ahora, lectorArmado = ahora < lectorHastaMs, recorte = d.recorteUltimo)
+        // El numero de la app es la mediana con la que se decidio el aviso: el
+        // mismo que suena por el altavoz y el mismo que dice la voz. Antes la voz
+        // decia la lectura de ahora y el pitido salia de la mediana, y con la
+        // banda en +-3 cents las dos se contradedian en el mismo instante (Jose,
+        // 28 de diciembre). Si todavia no hay mediana, la primera lectura de la
+        // nota, se usa la de ahora.
+        val centsVoz = if (est.ultimaMediana.isNaN()) cents else est.ultimaMediana
+        val f0Voz = if (f0Mostrada > 0.0) objetivoCuerda * Math.pow(2.0, centsVoz / 1200.0) else f0Mostrada
+        ultimoCentsAuto = centsVoz
+        diagnostico.anotar(
+            para, objetivoCuerda, aviso, ahora, lectorArmado = ahora < lectorHastaMs,
+            recorte = d.recorteUltimo, mediana = centsVoz
+        )
 
         val cambio = aviso != ultimoAvisoEmitido
         if (cambio) ultimoAvisoEmitido = aviso
@@ -1039,7 +1050,7 @@ class MainActivity : ComponentActivity() {
             if (ultimoNivelVoz != 0) textoVoz = Voz.palabra(0)
             ultimoNivelVoz = 0
         } else if (afinadaDicha && aviso == Aviso.NINGUNO) {
-            val fino = Voz.fino(cents)
+            val fino = Voz.fino(centsVoz)
             if (fino != ultimoNivelFino) {
                 // Solo se dicen uno y cero: el dos ya lo cubre el "Afinada".
                 if (fino <= 1) textoVoz = Voz.palabraFina(fino)
@@ -1047,17 +1058,17 @@ class MainActivity : ComponentActivity() {
             }
         } else {
             if (aviso != Aviso.NINGUNO) afinadaDicha = false
-            val nivel = Voz.nivel(cents)
+            val nivel = Voz.nivel(centsVoz)
             if (nivel != 0 && nivel != ultimoNivelVoz) {
-                textoVoz = Voz.accion(cents, nivel)
+                textoVoz = Voz.accion(centsVoz, nivel)
                 ultimoNivelVoz = nivel
             }
         }
-        val detalle = String.format(Locale.US, "%+.0f cents, %.1f Hz", cents, f0Mostrada)
+        val detalle = String.format(Locale.US, "%+.0f cents, %.1f Hz", centsVoz, f0Voz)
         // Esta lectura si es de fiar: es la que se mantendra si la siguiente falla.
-        mantenerAuto.guardar(cents, detalle, aviso, indice, ahora)
+        mantenerAuto.guardar(centsVoz, detalle, aviso, indice, ahora)
         runOnUiThread {
-            estado = estado.copy(aviso = aviso, cents = cents, detalle = detalle, mensaje = mensajeAuto(aviso))
+            estado = estado.copy(aviso = aviso, cents = centsVoz, detalle = detalle, mensaje = mensajeAuto(aviso))
             ultimoCambioDeEstadoMs = ahora
             var sono: String? = null
             var motivo: MotivoSinSonido? = null
@@ -1102,7 +1113,7 @@ class MainActivity : ComponentActivity() {
                     else -> MotivoSinSonido.NO_CAMBIO
                 }
             }
-            val frase = textoVoz ?: if (porPulsacion) fraseDePulsacion(aviso, cents) else null
+            val frase = textoVoz ?: if (porPulsacion) fraseDePulsacion(aviso, centsVoz) else null
             if (anunciar && frase != null) {
                 val hablado = if (porPulsacion) {
                     decirDePulsacion(frase, estado.vozAuto)
@@ -1234,7 +1245,7 @@ class MainActivity : ComponentActivity() {
         if (aviso != ultimoAviso || contador % 40 == 0) {
             diagnostico.anotar(
                 a, objetivo, aviso, ahora, lectorArmado = ahora < lectorHastaMs,
-                recorte = d.recorteUltimo, manteniendo = !fiable
+                recorte = d.recorteUltimo, manteniendo = !fiable, mediana = e.ultimaMediana
             )
         }
         // Sin lectura, el mensaje sale solo cuando la condicion dura: un aviso
@@ -1253,9 +1264,17 @@ class MainActivity : ComponentActivity() {
         // Mantener la ultima lectura buena: una lectura que no es de fiar no se
         // enseña ni se anuncia. Se sigue enseñando la ultima buena de esta
         // cuerda, y el diagnostico dice desde cuando.
-        val centsAhora = if (a.f0 > 0.0) Musica.cents(a.f0, objetivo) else 0.0
+        // El numero de la app: la mediana con la que se decidio el aviso, la
+        // misma que suena y la que dice la voz. Si todavia no hay mediana, la
+        // lectura de ahora.
+        val centsAhora = when {
+            !e.ultimaMediana.isNaN() -> e.ultimaMediana
+            a.f0 > 0.0 -> Musica.cents(a.f0, objetivo)
+            else -> 0.0
+        }
+        val f0Ahora = if (a.f0 > 0.0) objetivo * Math.pow(2.0, centsAhora / 1200.0) else a.f0
         val detalleAhora = if (a.f0 > 0.0) {
-            String.format(Locale.US, "%+.0f cents, %.1f Hz", centsAhora, a.f0)
+            String.format(Locale.US, "%+.0f cents, %.1f Hz", centsAhora, f0Ahora)
         } else {
             ""
         }

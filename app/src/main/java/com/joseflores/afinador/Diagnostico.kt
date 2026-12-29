@@ -44,7 +44,8 @@ class Diagnostico {
         ahoraMs: Long,
         lectorArmado: Boolean = false,
         recorte: Double = 0.0,
-        manteniendo: Boolean = false
+        manteniendo: Boolean = false,
+        mediana: Double = Double.NaN
     ) {
         lecturas++
         if (recorte >= 0.01) lecturasRecortadas++
@@ -58,6 +59,13 @@ class Diagnostico {
             append(fmt(a.f0, 2))
             append("  cents=")
             append(fmt(if (a.f0 > 0) Musica.cents(a.f0, objetivo) else 0.0, 1))
+            // El numero que la app usa de verdad: la mediana con la que decidio
+            // el aviso, y la que dice la voz. Si no coincide con cents, es que la
+            // lectura de ahora y la de la app no son la misma cosa.
+            if (!mediana.isNaN()) {
+                append("  mediana=")
+                append(fmt(mediana, 1))
+            }
             append("  claridad=")
             append(fmt(a.claridad, 2))
             append("  nsdf=")

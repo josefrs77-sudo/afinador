@@ -392,6 +392,67 @@ class MotorTest {
         assertTrue("la salida tiene que ser mas ancha que la entrada", Umbral.SALIR > Umbral.AFINADA)
     }
 
+    @Test
+    fun laVozYElAvisoSalenDelMismoNumero() {
+        // Jose, 28 de diciembre: el pitido decia afinada y la voz decia "baja
+        // cinco", y al reves. La causa era que el pitido salia de la mediana de
+        // cinco lecturas y la voz de la lectura de ahora. Ahora el numero de la
+        // app es la mediana, y la voz sale de ahi: no pueden contradecirse.
+        val a2 = Musica.frecuencia(45)
+        val e = Estabilidad(Musica.bandaEntra(a2), Musica.bandaSale(a2), Musica.sostenidoMs(a2))
+        var t = 0L
+        repeat(4) {
+            t += 120
+            e.actualizar(lectura(6.0, a2), t)
+        }
+        // La quinta lectura es de +1: la mediana sigue en +6, la de ahora es +1.
+        e.actualizar(lectura(1.0, a2), t + 120)
+        assertEquals("manda la mediana", 6.0, e.ultimaMediana, 0.001)
+        assertEquals(
+            "la voz dice el numero de la mediana",
+            "Baja cinco",
+            Voz.accion(e.ultimaMediana, Voz.nivel(e.ultimaMediana))
+        )
+        assertEquals(
+            "mientras la lectura de ahora no diria ningun numero",
+            0,
+            Voz.nivel(1.0)
+        )
+    }
+
+    @Test
+    fun laMedianaMueveLaVozMenosQueLaLecturaCruda() {
+        // Lo que Jose siente como inestabilidad: una lectura que baila de un lado
+        // a otro del cero hace que la voz cambie de palabra en cada cuadro. Con
+        // la mediana, la palabra cambia mucho menos.
+        val a2 = Musica.frecuencia(45)
+        val e = Estabilidad(Musica.bandaEntra(a2), Musica.bandaSale(a2), Musica.sostenidoMs(a2))
+        val crudas = listOf(4.0, -4.0, 4.0, -4.0, 4.0, -4.0, 4.0, -4.0, 4.0, -4.0)
+        var t = 0L
+        var cambiosCrudos = 0
+        var cambiosMediana = 0
+        var fraseCruda = ""
+        var fraseMediana = ""
+        for (c in crudas) {
+            t += 120
+            e.actualizar(lectura(c, a2), t)
+            val ahoraCruda = Voz.accion(c, Voz.nivel(c))
+            val ahoraMediana = Voz.accion(e.ultimaMediana, Voz.nivel(e.ultimaMediana))
+            if (ahoraCruda != fraseCruda) cambiosCrudos++
+            if (ahoraMediana != fraseMediana) cambiosMediana++
+            fraseCruda = ahoraCruda
+            fraseMediana = ahoraMediana
+        }
+        assertTrue(
+            "la lectura cruda cambia de palabra casi en cada cuadro: " + cambiosCrudos,
+            cambiosCrudos >= 8
+        )
+        assertTrue(
+            "la mediana cambia menos: " + cambiosMediana + " contra " + cambiosCrudos,
+            cambiosMediana < cambiosCrudos
+        )
+    }
+
     private fun lectura(cents: Double, objetivo: Double): Analisis {
         val estado = when {
             cents < -Musica.bandaEntra(objetivo) -> EstadoLectura.BAJA

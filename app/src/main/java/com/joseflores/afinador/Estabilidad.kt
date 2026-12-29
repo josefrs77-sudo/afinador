@@ -35,6 +35,21 @@ class Estabilidad(
     private var nivelDelAviso = 0.0
 
     /**
+     * La mediana con la que se decidio el ultimo aviso: EL numero de la app.
+     *
+     * Es el unico valor que debe llegar a la persona, tanto por el pitido como
+     * por la voz. Antes la voz decia la lectura instantanea y el pitido salia de
+     * la mediana, y con la banda en +-3 cents las dos cosas se contradedian en
+     * el mismo instante: Jose lo reporto el 28 de diciembre ("da el cero con la
+     * voz pero el sonido dice que le falta subir o bajar", y al reves). Un solo
+     * numero, el que ya gobierna el aviso, y se acabo la contradiccion.
+     *
+     * Vale NaN cuando todavia no hay ninguna lectura de esta nota.
+     */
+    var ultimaMediana: Double = Double.NaN
+        private set
+
+    /**
      * Si la ultima lectura venia de una cuerda que se muere: nivel muy por
      * debajo del que puso el aviso y pegado a la compuerta.
      *
@@ -48,6 +63,7 @@ class Estabilidad(
     fun reiniciar() {
         reiniciarAviso()
         historial.clear()
+        ultimaMediana = Double.NaN
     }
 
     /**
@@ -102,6 +118,7 @@ class Estabilidad(
         while (historial.size > 5) historial.removeFirst()
         val ordenadas = historial.sorted()
         val cents = ordenadas[ordenadas.size / 2]
+        ultimaMediana = cents
 
         if (estado == Aviso.AFINADA && abs(cents) <= bandaSale) {
             return Aviso.AFINADA
