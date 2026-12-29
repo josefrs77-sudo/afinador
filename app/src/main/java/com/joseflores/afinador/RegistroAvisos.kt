@@ -36,6 +36,8 @@ data class Entrada(
     val voz: String? = null,
     val sonido: String? = null,
     val motivo: MotivoSinSonido? = null,
+    /** Lo que falte para que el motivo se entienda: "faltaban 120 ms", por ejemplo. */
+    val motivoDetalle: String? = null,
     val nota: String? = null
 )
 
@@ -114,7 +116,10 @@ class RegistroAvisos(private val maximo: Int = 12) {
             if (e.pantalla != null) sb.append(" · pantalla: ").append(e.pantalla)
             if (e.voz != null) sb.append(" · voz: ").append(e.voz)
             if (e.sonido != null) sb.append(" · sonó: ").append(e.sonido)
-            if (e.sonido == null && e.motivo != null) sb.append(" · no sonó: ").append(e.motivo.texto)
+            if (e.sonido == null && e.motivo != null) {
+                sb.append(" · no sonó: ").append(e.motivo.texto)
+                if (e.motivoDetalle != null) sb.append(" · ").append(e.motivoDetalle)
+            }
             if (e.nota != null) sb.append(" · ").append(e.nota)
             return sb.toString()
         }
@@ -123,7 +128,12 @@ class RegistroAvisos(private val maximo: Int = 12) {
         fun resumen(e: Entrada?): String {
             if (e == null) return "Último aviso: todavía ninguno."
             val sono = if (e.sonido != null) "sí (" + e.sonido + ")" else "no"
-            val motivo = if (e.sonido != null) "ninguno" else (e.motivo?.texto ?: "sin motivo anotado")
+            val motivo = if (e.sonido != null) {
+                "ninguno"
+            } else {
+                val base = e.motivo?.texto ?: "sin motivo anotado"
+                if (e.motivoDetalle != null) base + " · " + e.motivoDetalle else base
+            }
             return "Último aviso: " + e.titulo + " a las " + hora(e.horaMs) + ". Sonó: " + sono + ". Motivo: " + motivo + "."
         }
 

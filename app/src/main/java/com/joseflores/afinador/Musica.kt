@@ -232,7 +232,7 @@ object Musica {
     }
 
     /** Banda de entrada a "afinada". Sale de [Umbral], para que sea una sola constante. */
-    fun bandaEntra(objetivo: Double): Double = Umbral.AFINADA
+    fun bandaEntra(objetivo: Double): Double = Umbral.precision.cents.toDouble()
 
     /** Banda de salida de "afinada": mas ancha que la de entrada, por la histeresis. */
     fun bandaSale(objetivo: Double): Double = Umbral.SALIR

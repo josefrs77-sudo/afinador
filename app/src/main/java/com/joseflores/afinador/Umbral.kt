@@ -3,7 +3,7 @@ package com.joseflores.afinador
 /**
  * Cuando se declara que la cuerda esta afinada. Los numeros viven aqui y
  * cambian todo (el estado, la histeresis y la voz) cuando se cambia el ajuste
- * [afinadoCents].
+ * [precision].
  *
  * Por que +-2: el estandar de la industria son +-3 cents, los afinadores de
  * pedal +-1 y los de estrobo +-0.1. El oido distingue unos 5 cents en una nota
@@ -18,26 +18,21 @@ package com.joseflores.afinador
 object Umbral {
 
     /**
-     * A partir de cuantos cents se considera afinada.
+     * A partir de cuantos cents se considera afinada, en dos niveles con nombre
+     * ([Precision]): relajado, 5 cents, y estricto, 2.
      *
-     * De fabrica 3, que es lo que usan los afinadores publicados (Intoniva 3,
-     * chromatic-tuner 4, GuitarTuner 5). El margen de salida es siempre dos
-     * cents mas: entra a N y no se sale hasta N + 2, para que la pantalla y la
-     * voz no parpadeen con cualquier vibracion.
+     * Antes era un numero de 1 a 10. Jose lo cambio el 29 de diciembre por dos
+     * niveles con nombre, como el afinador de codigo abierto que usa: "lo
+     * ponemos asi para elegir y listo".
      *
-     * Jose lo pidio asi: un solo numero que cada musico pone a su gusto, y que
-     * los cents se sigan viendo para poder bajar a 2, a 1 o a 0 aunque la app
-     * ya lo marque afinado.
+     * El margen de salida sigue siendo dos cents mas que el de entrada: se entra
+     * a N y no se sale hasta N + 2, para que la pantalla y la voz no parpadeen
+     * con cualquier vibracion. Y los cents se siguen viendo, para poder bajar a
+     * 1 o a 0 aunque la app ya lo marque afinado.
      */
     @Volatile
-    var afinadoCents: Int = AFINADO_DE_FABRICA
+    var precision: Precision = Precision.RELAJADO
 
-    /** De fabrica: lo que usan los afinadores publicados. */
-    const val AFINADO_DE_FABRICA = 3
-    /** Por debajo de 1 cent se esta en el error del propio microfono del telefono. */
-    const val AFINADO_MINIMO = 1
-    /** Por encima de 10 cents ningun afinador publicado considera afinada una nota. */
-    const val AFINADO_MAXIMO = 10
     /** Lo que hay que pasarse por encima del umbral para dejar de estar afinada. */
     const val MARGEN_SALIDA = 2.0
 
@@ -48,11 +43,11 @@ object Umbral {
     @Volatile
     var sensibilidad: Sensibilidad = Sensibilidad.NORMAL
 
-    /** Cents dentro de los cuales se declara afinada. */
-    val AFINADA: Double get() = afinadoCents.toDouble()
+    /** Cents dentro de los cuales se declara afinada, segun el nivel elegido. */
+    val AFINADA: Double get() = precision.cents.toDouble()
 
     /** Una vez afinada, no se quita hasta pasarse de esto: siempre dos cents mas. */
-    val SALIR: Double get() = afinadoCents + MARGEN_SALIDA
+    val SALIR: Double get() = AFINADA + MARGEN_SALIDA
 
     /**
      * Cuanto tiene que mantenerse la lectura dentro de la ventana antes de
@@ -64,8 +59,13 @@ object Umbral {
      * y estable" antes de encender la confirmacion, y TuneLit no quita la
      * palomita hasta pasarse 2 cents. Sin esto, un temblor de la cuerda hace
      * decir "Afinada" y despues arrepentirse.
+     *
+     * Jose, 29 de diciembre: 400 ms. Con 300 el estado cambiaba con el vaiven
+     * de una cuerda recien pulsada (lecturas de -1,5 a -5,9 en el mismo Mi), y
+     * el aviso parpadeaba. Cien milisegundos mas es lo que hace falta para que
+     * el cambio signifique algo.
      */
-    const val ESTABLE_MS = 300L
+    const val ESTABLE_MS = 400L
 
     /**
      * Cuanto se descarta al entrar una nota nueva.

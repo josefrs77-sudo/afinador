@@ -200,11 +200,13 @@ class MotorTest {
         assertEquals(Aviso.AFINADA, e.actualizar(afinada, t + 120))
         // Dentro de la banda de salida sigue diciendo afinada, aunque ya no este en la de entrada.
         assertEquals(Aviso.AFINADA, e.actualizar(apenas, t + 240))
-        // Una lectura sola no mueve nada: manda la mediana de las ultimas cinco.
+        // Una lectura sola no mueve nada: manda la mediana de las ultimas nueve.
         assertEquals(Aviso.AFINADA, e.actualizar(fuera, t + 360))
         e.actualizar(fuera, t + 480)
         e.actualizar(fuera, t + 600)
-        assertEquals(Aviso.BAJA, e.actualizar(fuera, t + 720))
+        e.actualizar(fuera, t + 720)
+        e.actualizar(fuera, t + 840)
+        assertEquals("con cinco de nueve ya manda la nueva", Aviso.BAJA, e.actualizar(fuera, t + 960))
     }
 
     @Test
@@ -360,7 +362,13 @@ class MotorTest {
         assertEquals(15, Voz.nivel(18.0))
         assertEquals(10, Voz.nivel(11.0))
         assertEquals(5, Voz.nivel(7.0))
-        assertEquals(4, Voz.nivel(4.6))
+        assertEquals("con relajado, 4,6 cents esta dentro de la ventana", 0, Voz.nivel(4.6))
+        try {
+            Umbral.precision = Precision.ESTRICTO
+            assertEquals(4, Voz.nivel(4.6))
+        } finally {
+            Umbral.precision = Precision.RELAJADO
+        }
         assertEquals("dentro de la ventana no hay numero", 0, Voz.nivel(Umbral.AFINADA - 0.1))
         assertTrue(
             "justo fuera de la ventana ya hay numero",
@@ -486,14 +494,14 @@ class MotorTest {
     }
 
     @Test
-    fun noDeclaraAfinadaAntesDeLosTrescientosMilisegundos() {
+    fun noDeclaraAfinadaAntesDeLosCuatrocientosMilisegundos() {
         val a2 = Musica.frecuencia(45)
         val e = Estabilidad(Musica.bandaEntra(a2), Musica.bandaSale(a2), Musica.sostenidoMs(a2))
         val dentro = lectura(1.0, a2)
         assertEquals("recien entrado, todavia no", Aviso.NINGUNO, e.actualizar(dentro, 1000))
         assertEquals("a los 200 ms, todavia no", Aviso.NINGUNO, e.actualizar(dentro, 1200))
-        assertEquals("a los 299 ms, todavia no", Aviso.NINGUNO, e.actualizar(dentro, 1299))
-        assertEquals("a los 300 ms, si", Aviso.AFINADA, e.actualizar(dentro, 1300))
+        assertEquals("a los 399 ms, todavia no", Aviso.NINGUNO, e.actualizar(dentro, 1399))
+        assertEquals("a los 400 ms, si", Aviso.AFINADA, e.actualizar(dentro, 1400))
     }
 
     @Test
@@ -530,8 +538,8 @@ class MotorTest {
         e.actualizar(dentro, 1100)
         assertEquals(Aviso.SILENCIO, e.actualizar(silencio, 1150))
         assertEquals(Aviso.NINGUNO, e.actualizar(dentro, 1200))
-        assertEquals("250 ms despues de volver la nota, todavia no", Aviso.NINGUNO, e.actualizar(dentro, 1450))
-        assertEquals("300 ms despues, si", Aviso.AFINADA, e.actualizar(dentro, 1500))
+        assertEquals("300 ms despues de volver la nota, todavia no", Aviso.NINGUNO, e.actualizar(dentro, 1500))
+        assertEquals("400 ms despues, si", Aviso.AFINADA, e.actualizar(dentro, 1600))
     }
 
     @Test
@@ -747,79 +755,82 @@ class MotorTest {
         // estado, y solo sale cuando se pasa de 3 cents.
         assertEquals(Aviso.AFINADA, e.actualizar(lectura(1.4, a2), t + 50))
         assertEquals(Aviso.AFINADA, e.actualizar(lectura(2.9, a2), t + 100))
-        assertEquals("dentro de 3 cents sigue afinada", Aviso.AFINADA, e.actualizar(lectura(2.9, a2), t + 150))
-        // Con la salida dos cents arriba del umbral, 4.5 todavia no la saca.
-        assertEquals("hasta 5 cents sigue afinada", Aviso.AFINADA, e.actualizar(lectura(4.5, a2), t + 200))
+        assertEquals("dentro de la banda sigue afinada", Aviso.AFINADA, e.actualizar(lectura(2.9, a2), t + 150))
+        // Con relajado, la salida esta en 7: 4,5 y 6,5 todavia no la sacan.
+        assertEquals("hasta 7 cents sigue afinada", Aviso.AFINADA, e.actualizar(lectura(4.5, a2), t + 200))
+        assertEquals("y 6,5 tampoco", Aviso.AFINADA, e.actualizar(lectura(6.5, a2), t + 250))
     }
 
     @Test
-    fun elUmbralEsUnNumeroYLaSalidaVaDosCentsArriba() {
-        // Un solo numero, de fabrica 3, que cada musico sube o baja. La salida
-        // de la histeresis se calcula: siempre dos cents arriba.
+    fun laPrecisionSonDosNivelesYLaSalidaVaDosCentsArriba() {
+        // Jose, 29 de diciembre: dos niveles con nombre en vez de un numero de 1
+        // a 10, como el afinador de codigo abierto que usa. La salida de la
+        // histeresis se calcula: siempre dos cents arriba de la entrada.
         val a2 = Musica.frecuencia(45)
         try {
-            Umbral.afinadoCents = 3
-            assertEquals("de fabrica entra con tres", 3.0, Musica.bandaEntra(a2), 0.001)
-            assertEquals("y sale con cinco", 5.0, Musica.bandaSale(a2), 0.001)
-            Umbral.afinadoCents = 1
-            assertEquals("a uno entra con uno", 1.0, Musica.bandaEntra(a2), 0.001)
-            assertEquals("y sale con tres", 3.0, Musica.bandaSale(a2), 0.001)
-            Umbral.afinadoCents = 10
-            assertEquals("a diez entra con diez", 10.0, Musica.bandaEntra(a2), 0.001)
-            assertEquals("y sale con doce", 12.0, Musica.bandaSale(a2), 0.001)
-            for (n in Umbral.AFINADO_MINIMO..Umbral.AFINADO_MAXIMO) {
-                Umbral.afinadoCents = n
-                assertEquals("la salida va dos arriba de la entrada", n + 2.0, Umbral.SALIR, 0.0001)
-                assertEquals("y la entrada es el numero", n.toDouble(), Umbral.AFINADA, 0.0001)
+            Umbral.precision = Precision.RELAJADO
+            assertEquals("relajado entra con cinco", 5.0, Musica.bandaEntra(a2), 0.001)
+            assertEquals("y sale con siete", 7.0, Musica.bandaSale(a2), 0.001)
+            Umbral.precision = Precision.ESTRICTO
+            assertEquals("estricto entra con dos", 2.0, Musica.bandaEntra(a2), 0.001)
+            assertEquals("y sale con cuatro", 4.0, Musica.bandaSale(a2), 0.001)
+            for (p in Precision.values()) {
+                Umbral.precision = p
+                assertEquals("la salida va dos arriba de la entrada", p.cents + 2.0, Umbral.SALIR, 0.0001)
+                assertEquals("y la entrada es el nivel", p.cents.toDouble(), Umbral.AFINADA, 0.0001)
             }
-            // Ni la estabilidad ni el ataque dependen del numero.
-            assertEquals(300L, Musica.sostenidoMs(a2))
-            assertEquals(300L, Umbral.ESTABLE_MS)
+            // La permanencia ya no son 300 ms: con el vaiven de una cuerda
+            // recien pulsada hacia falta mas (Jose, 29 de diciembre).
+            assertEquals(400L, Musica.sostenidoMs(a2))
+            assertEquals(400L, Umbral.ESTABLE_MS)
             assertEquals(150L, Umbral.ATAQUE_MS)
-            assertEquals("de fabrica es tres", 3, Umbral.AFINADO_DE_FABRICA)
-            assertEquals("el rango es de uno a diez", 1, Umbral.AFINADO_MINIMO)
-            assertEquals(10, Umbral.AFINADO_MAXIMO)
+            assertEquals("de fabrica es relajado", Precision.RELAJADO, Precision.values().first())
+            assertEquals(5, Precision.RELAJADO.cents)
+            assertEquals(2, Precision.ESTRICTO.cents)
+            assertEquals("y el otro nivel es el que sigue", Precision.ESTRICTO, Precision.RELAJADO.siguiente())
+            assertEquals("y vuelve", Precision.RELAJADO, Precision.ESTRICTO.siguiente())
         } finally {
-            Umbral.afinadoCents = Umbral.AFINADO_DE_FABRICA
+            Umbral.precision = Precision.RELAJADO
         }
     }
 
     @Test
-    fun laVozLlegaADosYAUnoConElUmbralEnUno() {
+    fun laVozDiceNumerosPequenosSoloConElNivelEstricto() {
         // La voz no cambia de vocabulario: sigue contando los cents que faltan
         // hasta el umbral que haya puesto el musico.
         try {
-            Umbral.afinadoCents = 3
+            Umbral.precision = Precision.RELAJADO
+            assertEquals("con relajado, 3,4 cents no es numero", 0, Voz.nivel(3.4))
+            assertEquals("ni 4,9", 0, Voz.nivel(4.9))
+            assertEquals("y 6,4 si, en escalones de cinco", 5, Voz.nivel(6.4))
+            Umbral.precision = Precision.ESTRICTO
             assertEquals(3, Voz.nivel(3.4))
-            assertEquals(0, Voz.nivel(1.4))
-            Umbral.afinadoCents = 1
-            assertEquals(2, Voz.nivel(2.4))
-            assertEquals(1, Voz.nivel(1.4))
-            assertEquals("dentro de la ventana no hay numero", 0, Voz.nivel(1.0))
-            assertEquals("Sube dos", Voz.accion(-2.4, Voz.nivel(-2.4)))
-            assertEquals("Baja uno", Voz.accion(1.4, Voz.nivel(1.4)))
+            assertEquals(4, Voz.nivel(4.4))
+            assertEquals("dentro de la ventana estricta no hay numero", 0, Voz.nivel(1.9))
+            assertEquals("Sube tres", Voz.accion(-3.4, Voz.nivel(-3.4)))
+            assertEquals("Baja cuatro", Voz.accion(4.4, Voz.nivel(4.4)))
         } finally {
-            Umbral.afinadoCents = Umbral.AFINADO_DE_FABRICA
+            Umbral.precision = Precision.RELAJADO
         }
     }
 
     @Test
-    fun conElUmbralEnUnoNoDeclaraAfinadaFueraDeUnCent() {
+    fun conElNivelEstrictoNoDeclaraAfinadaFueraDeDosCents() {
         val a2 = Musica.frecuencia(45)
         try {
-            Umbral.afinadoCents = 1
+            Umbral.precision = Precision.ESTRICTO
             val fuera = Estabilidad(Musica.bandaEntra(a2), Musica.bandaSale(a2), Musica.sostenidoMs(a2))
             var t = 1000L
             var aviso = Aviso.NINGUNO
-            repeat(10) { aviso = fuera.actualizar(lectura(1.6, a2), t); t += 50 }
-            assertTrue("1.6 cents no es afinada en preciso", aviso != Aviso.AFINADA)
+            repeat(10) { aviso = fuera.actualizar(lectura(2.6, a2), t); t += 50 }
+            assertTrue("2,6 cents no es afinada en estricto", aviso != Aviso.AFINADA)
             val dentro = Estabilidad(Musica.bandaEntra(a2), Musica.bandaSale(a2), Musica.sostenidoMs(a2))
             var t2 = 1000L
             var aviso2 = Aviso.NINGUNO
             repeat(10) { aviso2 = dentro.actualizar(lectura(0.4, a2), t2); t2 += 50 }
-            assertEquals("dentro de un cent si", Aviso.AFINADA, aviso2)
+            assertEquals("dentro de dos cents si", Aviso.AFINADA, aviso2)
         } finally {
-            Umbral.afinadoCents = Umbral.AFINADO_DE_FABRICA
+            Umbral.precision = Precision.RELAJADO
         }
     }
 
@@ -876,18 +887,23 @@ class MotorTest {
     @Test
     fun elAjusteDeEscuchaNoTocaElUmbral() {
         try {
-            for (n in Umbral.AFINADO_MINIMO..Umbral.AFINADO_MAXIMO) {
-                Umbral.afinadoCents = n
+            for (p in Precision.values()) {
+                Umbral.precision = p
                 for (e in Escucha.values()) {
-                    assertEquals("la banda no depende de la escucha", n.toDouble(), Musica.bandaEntra(Musica.objetivo(45, e)), 0.0001)
-                    assertEquals("la salida tampoco", n + 2.0, Musica.bandaSale(Musica.objetivo(45, e)), 0.0001)
+                    assertEquals(
+                        "la banda no depende de la escucha",
+                        p.cents.toDouble(),
+                        Musica.bandaEntra(Musica.objetivo(45, e)),
+                        0.0001
+                    )
+                    assertEquals("la salida tampoco", p.cents + 2.0, Musica.bandaSale(Musica.objetivo(45, e)), 0.0001)
                 }
             }
-            Umbral.afinadoCents = Umbral.AFINADO_DE_FABRICA
-            assertEquals("los 300 ms son los mismos", 300L, Musica.sostenidoMs(Musica.objetivo(45, Escucha.ARMONICO)))
+            Umbral.precision = Precision.RELAJADO
+            assertEquals("los 400 ms son los mismos", 400L, Musica.sostenidoMs(Musica.objetivo(45, Escucha.ARMONICO)))
             assertEquals("y el ataque tambien", 150L, Umbral.ATAQUE_MS)
         } finally {
-            Umbral.afinadoCents = Umbral.AFINADO_DE_FABRICA
+            Umbral.precision = Precision.RELAJADO
         }
     }
 
@@ -1240,9 +1256,9 @@ class MotorTest {
         assertEquals("y es señal baja", AvisoDeSilencio.SENAL_BAJA, AvisoDeSilencio.texto(muchoRuido.motivo, muchoRuido.haySonido))
         val aviso = AvisoDeSilencio()
         assertTrue("todavia no", aviso.actualizar(1000L, AvisoDeSilencio.NO_TE_OIGO) == null)
-        assertTrue("a los 200 ms tampoco", aviso.actualizar(1200L, AvisoDeSilencio.NO_TE_OIGO) == null)
-        assertEquals("a los 300 ms si", AvisoDeSilencio.NO_TE_OIGO, aviso.actualizar(1300L, AvisoDeSilencio.NO_TE_OIGO))
-        assertTrue("y no se repite", aviso.actualizar(1600L, AvisoDeSilencio.NO_TE_OIGO) == null)
+        assertTrue("a los 300 ms tampoco", aviso.actualizar(1300L, AvisoDeSilencio.NO_TE_OIGO) == null)
+        assertEquals("a los 400 ms si", AvisoDeSilencio.NO_TE_OIGO, aviso.actualizar(1400L, AvisoDeSilencio.NO_TE_OIGO))
+        assertTrue("y no se repite", aviso.actualizar(1700L, AvisoDeSilencio.NO_TE_OIGO) == null)
     }
 
     @Test
@@ -1469,25 +1485,25 @@ class MotorTest {
         // el cambio de direccion, y una pulsacion nueva vuelve a mandar.
         val a2 = Musica.frecuencia(45)
         val e = Estabilidad(Musica.bandaEntra(a2), Musica.bandaSale(a2), Musica.sostenidoMs(a2))
-        assertEquals(Aviso.BAJA, e.actualizar(lecturaConNivel(-5.0, a2, 0.2), 1000))
-        assertEquals(Aviso.BAJA, e.actualizar(lecturaConNivel(-5.0, a2, 0.2), 1100))
+        assertEquals(Aviso.BAJA, e.actualizar(lecturaConNivel(-8.0, a2, 0.2), 1000))
+        assertEquals(Aviso.BAJA, e.actualizar(lecturaConNivel(-8.0, a2, 0.2), 1100))
         assertFalse("sin caida todavia no hay deriva", e.ultimaDeriva)
         assertEquals(
             "la cuerda se apaga y la lectura se va al otro lado",
             Aviso.BAJA,
-            e.actualizar(lecturaConNivel(5.0, a2, 0.05), 1200)
+            e.actualizar(lecturaConNivel(8.0, a2, 0.05), 1200)
         )
         assertTrue("y queda anotada la deriva", e.ultimaDeriva)
         assertEquals(
             "sigue en baja aunque los cents digan alta",
             Aviso.BAJA,
-            e.actualizar(lecturaConNivel(5.0, a2, 0.05), 1300)
+            e.actualizar(lecturaConNivel(8.0, a2, 0.05), 1300)
         )
-        assertEquals("y sigue", Aviso.BAJA, e.actualizar(lecturaConNivel(5.0, a2, 0.05), 1400))
+        assertEquals("y sigue", Aviso.BAJA, e.actualizar(lecturaConNivel(8.0, a2, 0.05), 1400))
         assertEquals(
             "con una pulsacion nueva, la lectura manda otra vez",
             Aviso.ALTA,
-            e.actualizar(lecturaConNivel(5.0, a2, 0.2), 1500)
+            e.actualizar(lecturaConNivel(8.0, a2, 0.2), 1500)
         )
         assertFalse("y sin caida ya no hay deriva", e.ultimaDeriva)
     }
@@ -1746,7 +1762,7 @@ class MotorTest {
         )
 
     @Test
-    fun laMedianaSobreviveALaPulsacionYSeCorrigeEnTresLecturas() {
+    fun laMedianaSobreviveALaPulsacionYSeCorrigeEnCincoLecturas() {
         // Cada pulsacion borraba la mediana, y las primeras lecturas salian
         // crudas: la mediana de una lectura es la lectura, tiembla, y cada
         // salida de la banda ponia el contador de los 300 ms a cero. Ahora se
@@ -1763,16 +1779,23 @@ class MotorTest {
             Aviso.ALTA,
             est.actualizar(lecturaCerca(10.0), t)
         )
-        assertEquals("con dos nuevas, todavia", Aviso.ALTA, est.actualizar(lecturaCerca(2.0), t + 11L))
-        assertEquals(
-            "con tres nuevas la mediana sigue siendo vieja: hacen falta tres de cinco",
-            Aviso.ALTA,
-            est.actualizar(lecturaCerca(2.0), t + 22L)
-        )
-        val cuarta = est.actualizar(lecturaCerca(2.0), t + 33L)
+        assertEquals("con una nueva, todavia", Aviso.ALTA, est.actualizar(lecturaCerca(2.0), t + 11L))
+        // La mediana es de nueve: la vieja sigue mandando hasta que las nuevas
+        // son mas de la mitad de la ventana. Se cuenta en vez de fijarlo, para
+        // que el numero no se vuelva a desincronizar con la constante.
+        var nuevas = 1
+        var aviso = Aviso.ALTA
+        while (aviso == Aviso.ALTA && nuevas < 12) {
+            nuevas++
+            aviso = est.actualizar(lecturaCerca(2.0), t + 11L * nuevas)
+        }
         assertTrue(
-            "y con cuatro ya esta dentro de la banda: " + cuarta,
-            cuarta == Aviso.NINGUNO || cuarta == Aviso.AFINADA
+            "la mediana vieja manda mientras las nuevas no pasan de la mitad: " + nuevas,
+            nuevas > Estabilidad.MEDIANA_LECTURAS / 2
+        )
+        assertTrue(
+            "y despues ya esta dentro de la banda: " + aviso,
+            aviso == Aviso.NINGUNO || aviso == Aviso.AFINADA
         )
     }
 

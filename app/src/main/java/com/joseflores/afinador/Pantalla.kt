@@ -61,7 +61,7 @@ data class EstadoUi(
     val detalle: String = "",
     val tonando: Boolean = false,
     val timbre: Timbre = Timbre.ORGANO,
-    val afinadoCents: Int = Umbral.AFINADO_DE_FABRICA,
+    val precision: Precision = Precision.RELAJADO,
     val escucha: Escucha = Escucha.AL_AIR,
     val sensibilidad: Sensibilidad = Sensibilidad.NORMAL,
     val fuenteAudio: FuenteAudio = FuenteAudio.AUTOMATICO,
@@ -93,7 +93,7 @@ fun Pantalla(
     onAlternarTono: () -> Unit,
     onElegirTimbre: (Timbre) -> Unit,
     onAlternarVoz: () -> Unit,
-    onCambiarAfinadoCents: (Int) -> Unit,
+    onCambiarPrecision: () -> Unit,
     onCambiarEscucha: () -> Unit,
     onCambiarSensibilidad: () -> Unit,
     onCambiarFuenteAudio: () -> Unit,
@@ -123,7 +123,7 @@ fun Pantalla(
                 estado.ventana == Ventana.OPCIONES ->
                     PantallaOpciones(
                         estado, onElegirAfinacion, onElegirTimbre, onAlternarVoz,
-                        onCambiarAfinadoCents, onCambiarEscucha, onCambiarSensibilidad,
+                        onCambiarPrecision, onCambiarEscucha, onCambiarSensibilidad,
                         onCambiarFuenteAudio, onCambiarModoTono, onAlternarModo,
                         onCambiarVarianteAviso, onAbrir, onIrA
                     )
@@ -317,7 +317,7 @@ private fun PantallaOpciones(
     onElegirAfinacion: (Afinacion) -> Unit,
     onElegirTimbre: (Timbre) -> Unit,
     onAlternarVoz: () -> Unit,
-    onCambiarAfinadoCents: (Int) -> Unit,
+    onCambiarPrecision: () -> Unit,
     onCambiarEscucha: () -> Unit,
     onCambiarSensibilidad: () -> Unit,
     onCambiarFuenteAudio: () -> Unit,
@@ -370,40 +370,26 @@ private fun PantallaOpciones(
             fontWeight = FontWeight.Bold,
             modifier = Modifier.semantics { heading() }
         )
-        // Un numero, y dos botones para moverlo de cent en cent. El valor se
-        // dice en la etiqueta y en los dos botones, para no tener que adivinar
-        // donde esta el limite.
-        val valor = estado.afinadoCents
-        Text(
-            "Afinado a partir de " + valor + if (valor == 1) " cent" else " cents",
-            fontSize = 20.sp,
-            modifier = Modifier.semantics {
-                contentDescription = "Afinado a partir de " + valor +
-                    (if (valor == 1) " cent" else " cents")
-            }
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        // Dos niveles con nombre, no un numero de 1 a 10: el valor va en la
+        // etiqueta y un toque cambia al otro, como el aviso o la sensibilidad.
+        // Jose lo pidio asi el 29 de diciembre, como el afinador de codigo
+        // abierto que usa: "lo ponemos asi para elegir y listo".
+        val siguientePrecision = estado.precision.siguiente()
+        Button(
+            onClick = { onCambiarPrecision() },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp)
+                .semantics {
+                    contentDescription = "Precisión: " + estado.precision.nombre +
+                        ", " + estado.precision.cents + " cents" +
+                        ". Toca para cambiar a " + siguientePrecision.nombre
+                }
         ) {
-            OutlinedButton(
-                onClick = { onCambiarAfinadoCents(-1) },
-                enabled = valor > Umbral.AFINADO_MINIMO,
-                modifier = Modifier
-                    .weight(1f)
-                    // Altura minima, no fija: con la letra grande del telefono el
-                    // texto crece y una altura fija lo cortaria.
-                    .defaultMinSize(minHeight = 56.dp)
-                    .semantics { contentDescription = "Un cent menos, " + (valor - 1) }
-            ) { Text("Menos", fontSize = 18.sp) }
-            OutlinedButton(
-                onClick = { onCambiarAfinadoCents(1) },
-                enabled = valor < Umbral.AFINADO_MAXIMO,
-                modifier = Modifier
-                    .weight(1f)
-                    .defaultMinSize(minHeight = 56.dp)
-                    .semantics { contentDescription = "Un cent más, " + (valor + 1) }
-            ) { Text("Más", fontSize = 18.sp) }
+            Text(
+                "Precisión: " + estado.precision.nombre + " (" + estado.precision.cents + " cents)",
+                fontSize = 20.sp
+            )
         }
 
         Text(

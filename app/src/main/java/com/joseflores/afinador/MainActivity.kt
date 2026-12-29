@@ -240,11 +240,11 @@ class MainActivity : ComponentActivity() {
         // Los ajustes se recuerdan: un ajuste que se pierde hay que volver a
         // ponerlo cada vez, y eso es trabajo para el usuario.
         ajustes = Ajustes(this)
-        Umbral.afinadoCents = ajustes.afinadoCents
+        Umbral.precision = ajustes.precision
         Umbral.sensibilidad = ajustes.sensibilidad
         val hayLector = hayLectorPantalla()
         estado = estado.copy(
-            afinadoCents = ajustes.afinadoCents,
+            precision = ajustes.precision,
             escucha = ajustes.escucha,
             sensibilidad = ajustes.sensibilidad,
             fuenteAudio = ajustes.fuenteAudio,
@@ -373,7 +373,7 @@ class MainActivity : ComponentActivity() {
                         onAlternarTono = { alternarTono() },
                         onElegirTimbre = { t -> elegirTimbre(t) },
                         onAlternarVoz = { alternarVoz() },
-                        onCambiarAfinadoCents = { cambiarAfinadoCents(it) },
+                        onCambiarPrecision = { cambiarPrecision() },
                         onCambiarEscucha = { cambiarEscucha() },
                         onCambiarSensibilidad = { cambiarSensibilidad() },
                         onCambiarFuenteAudio = { cambiarFuenteAudio() },
@@ -575,19 +575,18 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Sube o baja el umbral de afinado, de cent en cent.
+     * Cambia el nivel de precision: relajado (5 cents) o estricto (2).
      *
-     * Las bandas de afinado salen de Umbral, asi que al cambiar el numero se
+     * Las bandas de afinado salen de Umbral, asi que al cambiar el nivel se
      * rehacen las dos estabilidades (la de sonidos y la del automatico): si no,
      * la que ya estaba andando seguiria con las bandas viejas.
      */
-    private fun cambiarAfinadoCents(delta: Int) {
-        val nuevo = (estado.afinadoCents + delta)
-            .coerceIn(Umbral.AFINADO_MINIMO, Umbral.AFINADO_MAXIMO)
-        Umbral.afinadoCents = nuevo
-        ajustes.afinadoCents = nuevo
-        val frase = "Afinado a partir de " + nuevo + if (nuevo == 1) " cent" else " cents"
-        estado = estado.copy(afinadoCents = nuevo, mensaje = frase)
+    private fun cambiarPrecision() {
+        val nuevo = estado.precision.siguiente()
+        Umbral.precision = nuevo
+        ajustes.precision = nuevo
+        val frase = "Precisión " + nuevo.nombre + ", " + nuevo.cents + " cents"
+        estado = estado.copy(precision = nuevo, mensaje = frase)
         prepararObjetivo()
         // La del automatico se rehace sola cuando cambia la cuerda: se olvida
         // cual estaba sonando para que la proxima lectura arme bandas nuevas.
@@ -1075,6 +1074,7 @@ class MainActivity : ComponentActivity() {
             ultimoCambioDeEstadoMs = ahora
             var sono: String? = null
             var motivo: MotivoSinSonido? = null
+            var detalleMotivo: String? = null
             var dijo: String? = null
             val ahoraSonido = System.currentTimeMillis()
             // Una pulsacion nueva se anuncia siempre, aunque el estado no haya
@@ -1120,6 +1120,12 @@ class MainActivity : ComponentActivity() {
                     cambio -> MotivoSinSonido.SORDERA_APP
                     else -> MotivoSinSonido.NO_CAMBIO
                 }
+                // Si el que corto fue el sonido propio, cuanto faltaba para poder
+                // sonar. Sin ese numero, "sordera de la app" no dice nada: puede
+                // ser el pitido de hace 100 ms o una frase de la voz.
+                if (motivo == MotivoSinSonido.SORDERA_APP && sonidoPropioHastaMs > ahoraSonido) {
+                    detalleMotivo = "faltaban " + (sonidoPropioHastaMs - ahoraSonido) + " ms"
+                }
             }
             val frase = textoVoz ?: if (porPulsacion) fraseDePulsacion(aviso, centsVoz) else null
             if (anunciar && frase != null) {
@@ -1135,7 +1141,8 @@ class MainActivity : ComponentActivity() {
                 registro.anotar(
                     Entrada(
                         ahora, RegistroAvisos.nombreAviso(aviso) + deriva,
-                        pantalla = mensajeAuto(aviso), voz = dijo, sonido = sono, motivo = motivo
+                        pantalla = mensajeAuto(aviso), voz = dijo, sonido = sono, motivo = motivo,
+                        motivoDetalle = detalleMotivo
                     )
                 )
             }
@@ -1306,6 +1313,7 @@ class MainActivity : ComponentActivity() {
             ultimoCambioDeEstadoMs = ahora
             var sono: String? = null
             var motivo: MotivoSinSonido? = null
+            var detalleMotivo: String? = null
             var dijo: String? = null
             val ahoraSonido = System.currentTimeMillis()
             // Una pulsacion nueva se anuncia siempre, aunque el estado no haya
@@ -1369,6 +1377,12 @@ class MainActivity : ComponentActivity() {
                     cambio -> MotivoSinSonido.SORDERA_APP
                     else -> MotivoSinSonido.NO_CAMBIO
                 }
+                // Si el que corto fue el sonido propio, cuanto faltaba para poder
+                // sonar. Sin ese numero, "sordera de la app" no dice nada: puede
+                // ser el pitido de hace 100 ms o una frase de la voz.
+                if (motivo == MotivoSinSonido.SORDERA_APP && sonidoPropioHastaMs > ahoraSonido) {
+                    detalleMotivo = "faltaban " + (sonidoPropioHastaMs - ahoraSonido) + " ms"
+                }
             }
             // Se anota un cambio de aviso y tambien cada pulsacion nueva: asi
             // una pulsacion que no cambio nada deja su renglon con el motivo.
@@ -1377,7 +1391,8 @@ class MainActivity : ComponentActivity() {
                 registro.anotar(
                     Entrada(
                         ahora, RegistroAvisos.nombreAviso(aviso) + deriva,
-                        pantalla = mensaje, voz = dijo, sonido = sono, motivo = motivo
+                        pantalla = mensaje, voz = dijo, sonido = sono, motivo = motivo,
+                        motivoDetalle = detalleMotivo
                     )
                 )
             }

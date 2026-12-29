@@ -49,6 +49,15 @@ class Estabilidad(
     var ultimaMediana: Double = Double.NaN
         private set
 
+    companion object {
+        /**
+         * Cuantas lecturas entran en la mediana. Nueve, no cinco: la ventana
+         * cubre unos 100 ms a 11 ms por cuadro, y el vaiven de una cuerda
+         * recien pulsada se queda dentro.
+         */
+        const val MEDIANA_LECTURAS = 9
+    }
+
     /**
      * Si la ultima lectura venia de una cuerda que se muere: nivel muy por
      * debajo del que puso el aviso y pegado a la compuerta.
@@ -115,7 +124,11 @@ class Estabilidad(
 
         ultimaValida = ahoraMs
         historial.addLast(a.cents)
-        while (historial.size > 5) historial.removeFirst()
+        // Nueve lecturas, no cinco. Jose, 29 de diciembre: en el mismo Mi las
+        // lecturas iban de -1,5 a -5,9 y la mediana de cinco se movia lo
+        // suficiente para que el aviso parpadeara. Con nueve la ventana cubre
+        // unos 100 ms en vez de 55 y el vaiven se queda dentro.
+        while (historial.size > MEDIANA_LECTURAS) historial.removeFirst()
         val ordenadas = historial.sorted()
         val cents = ordenadas[ordenadas.size / 2]
         ultimaMediana = cents

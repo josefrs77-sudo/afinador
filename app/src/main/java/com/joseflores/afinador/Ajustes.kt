@@ -7,34 +7,33 @@ import android.content.Context
  *
  * Un ajuste que se pierde obliga a volver a ponerlo cada vez, y eso es trabajo
  * para el usuario. Se guardan en el telefono y se leen al arrancar; la primera
- * vez valen los predeterminados: afinado a 3 cents, cuerda al aire y sensibilidad
- * normal.
+ * vez valen los predeterminados: precision relajada, cuerda al aire y
+ * sensibilidad normal.
  */
 class Ajustes(contexto: Context) {
 
     private val prefs = contexto.getSharedPreferences("afinador-ajustes", Context.MODE_PRIVATE)
 
     /**
-     * A partir de cuantos cents se considera afinada.
+     * El nivel de precision: relajado (5 cents) o estricto (2).
      *
-     * Antes habia dos modos con nombre (Normal y Preciso). Si el telefono tiene
-     * guardado uno de esos, se traduce sin perder nada: Preciso era 1 cent y
-     * Normal 3, que es el valor de fabrica de ahora.
+     * Antes fue un numero de 1 a 10 y, mas atras, dos modos con nombre (Normal
+     * y Preciso). Los dos se traducen sin perder nada: un numero de 1 o 2 era
+     * una eleccion a proposito de apretar mas, asi que va a estricto; de 3 en
+     * adelante era el valor de fabrica de entonces, que ahora es relajado. Y
+     * Preciso (1 cent) tambien va a estricto.
      */
-    var afinadoCents: Int
+    var precision: Precision
         get() {
+            val guardado = prefs.getString(CLAVE_PRECISION, null)
+            if (guardado != null) return valor(guardado, Precision.RELAJADO)
             if (prefs.contains(CLAVE_AFINADO)) {
-                return prefs.getInt(CLAVE_AFINADO, Umbral.AFINADO_DE_FABRICA)
-                    .coerceIn(Umbral.AFINADO_MINIMO, Umbral.AFINADO_MAXIMO)
+                val viejo = prefs.getInt(CLAVE_AFINADO, 3)
+                return if (viejo <= 2) Precision.ESTRICTO else Precision.RELAJADO
             }
-            val viejo = prefs.getString(CLAVE_PRECISION, null)
-            return if (viejo == "PRECISO") 1 else Umbral.AFINADO_DE_FABRICA
+            return Precision.RELAJADO
         }
-        set(v) {
-            prefs.edit()
-                .putInt(CLAVE_AFINADO, v.coerceIn(Umbral.AFINADO_MINIMO, Umbral.AFINADO_MAXIMO))
-                .apply()
-        }
+        set(v) { prefs.edit().putString(CLAVE_PRECISION, v.name).apply() }
 
     var escucha: Escucha
         get() = valor(prefs.getString(CLAVE_ESCUCHA, null), Escucha.AL_AIR)
@@ -92,8 +91,8 @@ class Ajustes(contexto: Context) {
     }
 
     private companion object {
-        /** Vieja clave del modo con nombre: solo se lee para migrar. */
         const val CLAVE_PRECISION = "precision"
+        /** Vieja clave del numero de 1 a 10: solo se lee para migrar. */
         const val CLAVE_AFINADO = "afinadoCents"
         const val CLAVE_ESCUCHA = "escucha"
         const val CLAVE_SENSIBILIDAD = "sensibilidad"
