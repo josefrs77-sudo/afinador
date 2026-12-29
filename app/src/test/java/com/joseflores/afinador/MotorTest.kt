@@ -2358,7 +2358,11 @@ class MotorTest {
             "y menos que el de una pulsacion",
             Umbral.MINIMO_ENTRE_ESTADOS_MS < Umbral.MINIMO_ENTRE_PULSACIONES_MS
         )
-        assertTrue("y menos que el de los avisos", Umbral.MINIMO_ENTRE_ESTADOS_MS < Umbral.ESTABLE_MS)
+        assertEquals(
+            "y el mismo que el de los avisos sonoros",
+            Umbral.ESTABLE_MS,
+            Umbral.MINIMO_ENTRE_ESTADOS_MS
+        )
     }
 
     /** Cuantos tramos con sonido tiene una muestra, en ventanas de 5 ms. */
