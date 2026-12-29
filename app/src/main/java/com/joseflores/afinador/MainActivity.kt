@@ -1153,10 +1153,16 @@ class MainActivity : ComponentActivity() {
             // quedaba sin sonido: Jose, 28 de diciembre, "aunque este en cero cents
             // no me marca como afinada". El pitido solo tiene que esperar a su
             // propio sonido anterior, para que el microfono no se oiga a si mismo.
-            val anunciar = porPulsacion || (cambio && Sorderas.puedeSonar(ahoraSonido, sonidoPropioHastaMs))
+            // El "afinada" no se deja callar por la sordera del aviso anterior
+            // (ver la pestana de sonidos).
+            val anunciar = porPulsacion ||
+                (cambio && (Sorderas.puedeSonar(ahoraSonido, sonidoPropioHastaMs) || aviso == Aviso.AFINADA))
             // La anticascada y el corte de 6 en 5 s cuentan solo cambios de
             // estado: una pulsacion la pide la persona y no puede hacer cascada.
-            val demasiadoSeguido = cambio && !porPulsacion && ahoraSonido - ultimoAvisoSonadoMs < 400L
+            // El afinada tambien se salta la anticascada: es un solo sonido y
+            // es el que cierra la afinada, no una cascada.
+            val demasiadoSeguido = cambio && !porPulsacion && aviso != Aviso.AFINADA &&
+                ahoraSonido - ultimoAvisoSonadoMs < 400L
             if (anunciar) {
                 if (!estado.avisosSonido) {
                     motivo = MotivoSinSonido.AVISOS_APAGADOS
@@ -1363,14 +1369,23 @@ class MainActivity : ComponentActivity() {
             val porPulsacion = dePulsacion && !manteniendo && Sorderas.puedeSonar(ahoraSonido, sonidoPropioHastaMs)
             // Igual que en el automatico: el pitido no espera a la voz, solo a su
             // propio sonido. Mientras se mantiene una lectura vieja si se calla.
+            // El "afinada" no se deja callar por la sordera del aviso anterior.
+            // Llega medio segundo despues, cuando ese aviso todavia tiene a la
+            // app sorda, y se quedaba sin sonar justo el que mas importa: Jose,
+            // 29 de diciembre, en el diagnostico, "Cuerda 6, Mi 2, +2 cents,
+            // Afinada, no sono: sordera de la app".
             val anunciar = porPulsacion ||
-                (cambio && !manteniendo && Sorderas.puedeSonar(ahoraSonido, sonidoPropioHastaMs))
+                (cambio && !manteniendo &&
+                    (Sorderas.puedeSonar(ahoraSonido, sonidoPropioHastaMs) || aviso == Aviso.AFINADA))
             if (anunciar) {
                 // Un minimo entre avisos y un tope de avisos seguidos: si algo
                 // hiciera que la lectura oscile, esto corta la cascada en vez
                 // de dejar que se encadene sola. Cuenta solo cambios de estado:
                 // una pulsacion la pide la persona y no puede hacer cascada.
-                val demasiadoSeguido = cambio && !porPulsacion && ahoraSonido - ultimoAvisoSonadoMs < 400L
+                // El afinada tambien se salta la anticascada: es un solo sonido
+                // y es el que cierra la afinada, no una cascada.
+                val demasiadoSeguido = cambio && !porPulsacion && aviso != Aviso.AFINADA &&
+                    ahoraSonido - ultimoAvisoSonadoMs < 400L
                 if (cambio && !porPulsacion) {
                     avisosRecientes.addLast(ahoraSonido)
                     while (avisosRecientes.isNotEmpty() && ahoraSonido - avisosRecientes.first() > 5000L) {
