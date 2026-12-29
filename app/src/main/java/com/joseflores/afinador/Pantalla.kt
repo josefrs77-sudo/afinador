@@ -468,9 +468,15 @@ private fun PantallaOpciones(
             Switch(
                 checked = estado.voz,
                 onCheckedChange = { onAlternarVoz() },
-                modifier = Modifier.semantics { contentDescription = "Avisos por voz" }
+                modifier = Modifier.semantics {
+                    contentDescription = "Avisos por voz en sonidos, " +
+                        if (estado.voz) "marcada" else "desmarcada"
+                }
             )
-            Text("  Avisos por voz", fontSize = 18.sp)
+            // El nombre dice en que pestana manda: hay otra casilla igual en el
+            // automatico, y con el mismo nombre en las dos no habia forma de
+            // saber cual estaba encendida. Jose, 29 de diciembre.
+            Text("  Avisos por voz en sonidos", fontSize = 18.sp)
         }
         // El aviso del modo automatico, en una linea con el valor dentro de la
         // etiqueta: un toque pasa de notas a pitido y de pitido a estrobo, y
@@ -832,11 +838,11 @@ private fun PantallaAutomatico(
                         checked = estado.vozAuto,
                         onCheckedChange = { onAlternarVozAuto() },
                         modifier = Modifier.semantics {
-                            contentDescription = "Avisos por voz, " +
+                            contentDescription = "Avisos por voz en automatico, " +
                                 if (estado.vozAuto) "marcada" else "desmarcada"
                         }
                     )
-                    Text("  Avisos por voz", fontSize = 18.sp)
+                    Text("  Avisos por voz en automático", fontSize = 18.sp)
                 }
             }
         }

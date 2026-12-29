@@ -146,6 +146,14 @@ object Umbral {
     const val MINIMO_ENTRE_PULSACIONES_MS = 600L
 
     /**
+     * Lo minimo entre dos frases de estado seguidas: los mismos 400 ms que
+     * entre avisos sonoros, para no encadenar dos frases a medias sin perder la
+     * noticia. Antes eran dos segundos, y con el afinador moviendose se comia la
+     * mitad de los cambios de estado.
+     */
+    const val MINIMO_ENTRE_ESTADOS_MS = 400L
+
+    /**
      * Cuanto puede caer el nivel respecto al que puso el aviso de ahora antes de
      * dejar de creerle a la lectura.
      *

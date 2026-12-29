@@ -2348,6 +2348,19 @@ class MotorTest {
         assertEquals("una vez los cents", 1, Regex("cents").findAll(frase).count())
     }
 
+    @Test
+    fun laVozDeUnCambioDeEstadoNoEsperaDosSegundos() {
+        // Jose, 29 de diciembre: "seria mejor que se leyeran en automatico". El
+        // minimo entre dos frases de estado es el corto, el mismo que entre
+        // avisos sonoros, y no los dos segundos de las frases normales.
+        assertEquals("400 ms entre estados", 400L, Umbral.MINIMO_ENTRE_ESTADOS_MS)
+        assertTrue(
+            "y menos que el de una pulsacion",
+            Umbral.MINIMO_ENTRE_ESTADOS_MS < Umbral.MINIMO_ENTRE_PULSACIONES_MS
+        )
+        assertTrue("y menos que el de los avisos", Umbral.MINIMO_ENTRE_ESTADOS_MS < Umbral.ESTABLE_MS)
+    }
+
     /** Cuantos tramos con sonido tiene una muestra, en ventanas de 5 ms. */
     private fun contarToques(m: FloatArray): Int {
         val paso = 240

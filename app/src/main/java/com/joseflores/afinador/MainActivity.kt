@@ -35,6 +35,9 @@ class MainActivity : ComponentActivity() {
     private var tts: TextToSpeech? = null
     private var vozLista = false
 
+    /** Lo que se espera entre dos frases seguidas que no son de estado. */
+    private val MINIMO_FRASE_MS = 2000L
+
     private var objetivo = 0.0
     private var ultimoAviso = Aviso.SILENCIO
     private var contador = 0
@@ -449,7 +452,10 @@ class MainActivity : ComponentActivity() {
         val nuevo = !estado.voz
         ajustes.vozElegida = nuevo
         estado = estado.copy(voz = nuevo)
-        hablar(if (nuevo) "Avisos por voz encendidos." else "Avisos por voz apagados.")
+        // El nombre dice en que pestana manda, porque hay otra casilla igual en
+        // el automatico y con el mismo nombre no habia forma de saber cual es
+        // cual.
+        hablar(if (nuevo) "Avisos por voz en sonidos, encendidos." else "Avisos por voz en sonidos, apagados.")
     }
 
     private fun elegirTimbre(t: Timbre) {
@@ -609,7 +615,7 @@ class MainActivity : ComponentActivity() {
         val nuevo = !estado.vozAuto
         ajustes.vozAutoElegida = nuevo
         estado = estado.copy(vozAuto = nuevo)
-        hablar(if (nuevo) "Voz encendida" else "Voz apagada")
+        hablar(if (nuevo) "Avisos por voz en automatico, encendidos." else "Avisos por voz en automatico, apagados.")
     }
 
     /**
@@ -1396,12 +1402,6 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
-                val hablado = when {
-                    porPulsacion -> decirDePulsacion(mensaje, estado.voz)
-                    aviso == Aviso.AFINADA -> hablarAfinada(mensaje, estado.voz)
-                    else -> hablarSiConviene(mensaje)
-                }
-                if (hablado) dijo = mensaje
             } else {
                 motivo = when {
                     dePulsacion -> MotivoSinSonido.SORDERA_APP
@@ -1414,6 +1414,26 @@ class MainActivity : ComponentActivity() {
                 if (motivo == MotivoSinSonido.SORDERA_APP && sonidoPropioHastaMs > ahoraSonido) {
                     detalleMotivo = "faltaban " + (sonidoPropioHastaMs - ahoraSonido) + " ms"
                 }
+            }
+            // La voz no depende de que el aviso haya sonado. Antes iba dentro
+            // del bloque del sonido, asi que cada vez que el sonido se callaba
+            // (sordera de la app, anticascada o lectura mantenida) la voz se
+            // callaba con el, y Jose se quedo sin oir el estado: "la voz de la
+            // app tampoco las dice", 29 de diciembre. Ahora, si el estado
+            // cambio, se dice.
+            if ((cambio || porPulsacion) && !manteniendo) {
+                val hablado = when {
+                    porPulsacion -> decirDePulsacion(mensaje, estado.voz)
+                    // "Afinada" y "no te oigo" son las dos noticias que no
+                    // pueden esperar: se dicen aunque haya que cortar la frase
+                    // de antes, porque la de antes ya no vale.
+                    aviso == Aviso.AFINADA || aviso == Aviso.SILENCIO ->
+                        hablarAfinada(mensaje, estado.voz)
+                    // El minimo corto, el de un cambio de estado: con los dos
+                    // segundos de las frases normales se comia la mitad.
+                    else -> hablarSiConviene(mensaje, estado.voz, Umbral.MINIMO_ENTRE_ESTADOS_MS)
+                }
+                if (hablado) dijo = mensaje
             }
             // Se anota un cambio de aviso y tambien cada pulsacion nueva: asi
             // una pulsacion que no cambio nada deja su renglon con el motivo.
@@ -1520,10 +1540,14 @@ class MainActivity : ComponentActivity() {
      * encima de una frase a medias y no dos veces seguidas. Con el afinador
      * variando, hablar en cada lectura es un tartamudeo incomprensible.
      */
-    private fun hablarSiConviene(texto: String, activo: Boolean = estado.voz): Boolean {
+    private fun hablarSiConviene(
+        texto: String,
+        activo: Boolean = estado.voz,
+        minimoMs: Long = MINIMO_FRASE_MS
+    ): Boolean {
         if (texto.isEmpty() || !activo || !vozLista || vigilanteVoz.hablando()) return false
         val ahora = System.currentTimeMillis()
-        if (ahora - ultimaVozMs < 2000L) return false
+        if (ahora - ultimaVozMs < minimoMs) return false
         return mandarDecir(texto, TextToSpeech.QUEUE_ADD)
     }
 
