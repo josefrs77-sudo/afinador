@@ -185,6 +185,13 @@ object Avisos {
         //
         // Subir y bajar no cambian por saber la cuerda: en notas la secuencia que
         // sube o baja, en pitido el agudo o el grave.
+        // El estrobo no tiene avisos sueltos: sus pulsos los pone el reloj de la
+        // app, que es el unico que sabe los cents (EstroboSonoro.kt). Aqui solo
+        // queda el acorde de llegada.
+        if (variante == VarianteAviso.ESTROBO) {
+            if (aviso == Aviso.AFINADA && objetivoHz > 0.0) return EstroboSonoro.acorde(objetivoHz, fs)
+            return null
+        }
         if (aviso == Aviso.AFINADA && objetivoHz > 0.0) return afinadaDeLaCuerda(objetivoHz, fs, variante)
         if (variante == VarianteAviso.PITIDO) {
             val pitido = when (aviso) {

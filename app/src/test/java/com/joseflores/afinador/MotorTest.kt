@@ -1930,7 +1930,8 @@ class MotorTest {
         assertEquals("de fabrica, notas", "notas", VarianteAviso.NOTAS.nombre)
         assertEquals("el otro valor es pitido", "pitido", VarianteAviso.PITIDO.nombre)
         assertEquals("notas pasa a pitido", VarianteAviso.PITIDO, VarianteAviso.NOTAS.siguiente())
-        assertEquals("y pitido vuelve a notas", VarianteAviso.NOTAS, VarianteAviso.PITIDO.siguiente())
+        assertEquals("pitido pasa a estrobo", VarianteAviso.ESTROBO, VarianteAviso.PITIDO.siguiente())
+        assertEquals("y estrobo vuelve a notas", VarianteAviso.NOTAS, VarianteAviso.ESTROBO.siguiente())
     }
 
     @Test
@@ -2198,6 +2199,124 @@ class MotorTest {
         )
         // De cinco parciales no se pasa: mas alla no mejora la altura.
         assertEquals(5, Avisos.ARMONICOS.size)
+    }
+
+    @Test
+    fun elEstroboSeAprietaAlAcercarseYSeAflojaAlLlegar() {
+        // El modelo de Twangle con el tempo estirado a nuestra ventana: 1,0 s
+        // lejos y 1,6 s en el borde. Jose lo aprobo el 29 de diciembre.
+        assertEquals("en el borde, el mas lento", 1.6, EstroboSonoro.intervaloS(2.0, 2.0), 0.001)
+        assertEquals("a 30 cents, el mas rapido", 1.0, EstroboSonoro.intervaloS(30.0, 2.0), 0.001)
+        assertEquals("mas alla de 30 ya no cambia", 1.0, EstroboSonoro.intervaloS(200.0, 2.0), 0.001)
+        assertEquals("sin lectura, como lejos", 1.0, EstroboSonoro.intervaloS(Double.NaN, 2.0), 0.001)
+        // Cuanto mas lejos, mas seguido.
+        var antes = 99.0
+        for (c in listOf(2.0, 5.0, 10.0, 20.0, 30.0)) {
+            val ahora = EstroboSonoro.intervaloS(c, 2.0)
+            assertTrue("no crece al alejarse: " + c, ahora <= antes + 0.0001)
+            antes = ahora
+        }
+        // La duracion acompaña: 0,20 s lejos y 0,34 s cerca, en cinco escalones.
+        assertEquals("cerca dura 0,34", 0.34, EstroboSonoro.duracionS(2.0, 2.0), 0.001)
+        assertEquals("lejos dura 0,20", 0.20, EstroboSonoro.duracionS(30.0, 2.0), 0.001)
+        assertEquals("cinco escalones, el de cerca", 4, EstroboSonoro.nivelDe(2.0, 2.0))
+        assertEquals("y el de lejos es cero", 0, EstroboSonoro.nivelDe(30.0, 2.0))
+        // Lo que importa para nuestro microfono: entre pulso y pulso tiene que
+        // quedar tiempo para decidir. Se cuenta con la cola de sordera de la app.
+        for (cents in listOf(2.0, 10.0, 30.0)) {
+            val escucha = EstroboSonoro.intervaloS(cents, 2.0) -
+                EstroboSonoro.duracionS(cents, 2.0) - Umbral.COLA_SORDERA_MS / 1000.0
+            assertTrue(
+                "queda escucha de sobra a " + cents + " cents: " + escucha,
+                escucha >= Umbral.ESTABLE_MS / 1000.0
+            )
+        }
+    }
+
+    @Test
+    fun elPulsoGraveEsUnaSextaArribaYElAgudoUnaOctavaMas() {
+        // La grave va una sexta mayor por encima de la cuerda, movida de octava
+        // hasta caer entre 305 y 610 Hz: fuera de los parciales de la cuerda y
+        // donde el altavoz del telefono la da.
+        for (c in Afinaciones.guitarra.cuerdas) {
+            val f = Musica.frecuencia(c.midi)
+            val grave = EstroboSonoro.graveHz(f)
+            assertTrue(
+                "en la octava del altavoz: " + c.nota,
+                grave >= EstroboSonoro.PISO_HZ && grave < 2.0 * EstroboSonoro.PISO_HZ
+            )
+            val veces = grave / (f * 5.0 / 3.0)
+            assertTrue(
+                "una sexta mayor movida de octava: " + c.nota,
+                listOf(0.5, 1.0, 2.0, 4.0).any { abs(veces - it) < 1e-9 }
+            )
+            assertEquals("el agudo, una octava arriba: " + c.nota, 2.0 * grave, EstroboSonoro.agudoHz(f), 1e-9)
+        }
+    }
+
+    @Test
+    fun elPulsoDiceElLadoYElAgudoVaMasFlojo() {
+        val objetivo = Musica.frecuencia(40)
+        val grave = EstroboSonoro.pulso(objetivo, grave = true, cents = 10.0, borde = 2.0)
+        val agudo = EstroboSonoro.pulso(objetivo, grave = false, cents = 10.0, borde = 2.0)
+        assertEquals("el grave, en su nota", EstroboSonoro.graveHz(objetivo), fundamentalDe(grave), 4.0)
+        assertEquals("el agudo, una octava arriba", EstroboSonoro.agudoHz(objetivo), fundamentalDe(agudo), 8.0)
+        // El agudo va 3,7 dB mas flojo, medido como valor eficaz.
+        assertEquals(
+            "3,7 dB mas flojo",
+            EstroboSonoro.AGUDO_RELATIVO,
+            valorEficaz(agudo) / valorEficaz(grave),
+            0.02
+        )
+        // Y dura lo que dice: entre 0,20 y 0,34 s.
+        val ms = grave.size * 1000L / 48000
+        assertTrue("dura entre 200 y 340 ms: " + ms, ms in 200..340)
+    }
+
+    @Test
+    fun elAcordeDeLlegadaSuenaUnaVezYEsMasLargoQueCualquierPulso() {
+        val objetivo = Musica.frecuencia(40)
+        val acorde = EstroboSonoro.acorde(objetivo)
+        assertEquals("medio segundo", 500L, acorde.size * 1000L / 48000)
+        assertTrue(
+            "mas largo que el pulso mas largo",
+            acorde.size > EstroboSonoro.pulso(objetivo, grave = true, cents = 2.0, borde = 2.0).size
+        )
+        // Va en la nota de la cuerda, no en la del pulso: Jose, 29 de diciembre,
+        // "el acorde final va en la nota de la cuerda, no en un tono generico".
+        assertEquals("en la nota de la cuerda", EstroboSonoro.notaDeLaCuerdaHz(objetivo), fundamentalDe(acorde), 4.0)
+        assertTrue("que no es la nota del pulso", abs(EstroboSonoro.notaDeLaCuerdaHz(objetivo) - EstroboSonoro.graveHz(objetivo)) > 20.0)
+        assertEquals("un solo tramo con sonido, no dos", 1, contarToques(acorde))
+        // Y coincide con el afinada de las otras dos variantes, en la misma nota.
+        assertEquals(
+            "la misma nota que el afinada de notas",
+            fundamentalDe(Avisos.muestras(Aviso.AFINADA, VarianteAviso.NOTAS, 48000, objetivo)!!),
+            fundamentalDe(acorde),
+            4.0
+        )
+    }
+
+    @Test
+    fun laVarianteDeEstroboNoTieneAvisosSueltosYSoloSuenaElAcorde() {
+        val objetivo = Musica.frecuencia(40)
+        assertTrue(
+            "subir no suena suelto: lo lleva el pulso",
+            Avisos.muestras(Aviso.BAJA, VarianteAviso.ESTROBO, 48000, objetivo) == null
+        )
+        assertTrue(
+            "bajar tampoco",
+            Avisos.muestras(Aviso.ALTA, VarianteAviso.ESTROBO, 48000, objetivo) == null
+        )
+        assertTrue(
+            "el afinada es el acorde",
+            Avisos.muestras(Aviso.AFINADA, VarianteAviso.ESTROBO, 48000, objetivo)!!
+                .contentEquals(EstroboSonoro.acorde(objetivo))
+        )
+        // Y las tres variantes dan la vuelta con el boton.
+        assertEquals(VarianteAviso.PITIDO, VarianteAviso.NOTAS.siguiente())
+        assertEquals(VarianteAviso.ESTROBO, VarianteAviso.PITIDO.siguiente())
+        assertEquals(VarianteAviso.NOTAS, VarianteAviso.ESTROBO.siguiente())
+        assertEquals("estrobo", VarianteAviso.ESTROBO.nombre)
     }
 
     /** Cuantos tramos con sonido tiene una muestra, en ventanas de 5 ms. */

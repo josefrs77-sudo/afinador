@@ -453,9 +453,10 @@ private fun PantallaOpciones(
             Text("  Avisos por voz", fontSize = 18.sp)
         }
         // El aviso del modo automatico, en una linea con el valor dentro de la
-        // etiqueta: un toque cambia de notas a pitido y al reves, igual que
-        // Sensibilidad o Fuente de audio. Es un boton, asi el lector de pantalla
-        // dice "boton" y no hay que adivinar que se puede tocar.
+        // etiqueta: un toque pasa de notas a pitido y de pitido a estrobo, y
+        // luego vuelve a notas, igual que Sensibilidad o Fuente de audio. Es un
+        // boton, asi el lector de pantalla dice "boton" y no hay que adivinar
+        // que se puede tocar.
         // Va desactivado mientras los avisos por sonido estan desmarcados, y la
         // etiqueta dice por que: un boton apagado sin motivo confunde.
         val siguienteVariante = estado.varianteAviso.siguiente()

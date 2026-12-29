@@ -518,6 +518,61 @@ class MainActivity : ComponentActivity() {
     private val reloj = android.os.Handler(android.os.Looper.getMainLooper())
     private val pararTonoAutomatico = Runnable { pararTono() }
 
+    // --- el estrobo: pulsos que dicen donde esta la cuerda
+
+    /** Cuando toca el proximo pulso del estrobo, en milisegundos del reloj. */
+    @Volatile private var proximoPulsoMs = 0L
+
+    /**
+     * Mira cada 100 ms si toca pulso y lo toca. Es barato: solo lee el estado
+     * que ya esta pintado y, cuando toca, sintetiza y suena.
+     *
+     * El pulso dice el lado con la altura y la distancia con la espera, y cada
+     * uno deja sordo al detector lo que dura mas la cola del altavoz, como
+     * cualquier sonido propio (ver Sorderas).
+     */
+    private val tareaEstrobo = object : Runnable {
+        override fun run() {
+            if (estado.varianteAviso != VarianteAviso.ESTROBO) return
+            if (!estado.avisosSonido) return
+            if (!estado.escuchando && !estado.escuchandoAuto) return
+            val ahora = System.currentTimeMillis()
+            if (ahora >= proximoPulsoMs) {
+                val objetivo = objetivoAviso
+                val grave = when (estado.aviso) {
+                    Aviso.BAJA -> true
+                    Aviso.ALTA -> false
+                    else -> null
+                }
+                if (objetivo > 0.0 && grave != null) {
+                    val cents = estado.cents
+                    val borde = Musica.bandaEntra(objetivo)
+                    val sonido = EstroboSonoro.pulso(objetivo, grave, cents, borde)
+                    if (Reproductor.sonar(48000, sonido)) {
+                        sonidoPropioHastaMs = ahora +
+                            sonido.size * 1000L / 48000 + Umbral.COLA_SORDERA_MS
+                    }
+                    proximoPulsoMs = ahora +
+                        (EstroboSonoro.intervaloS(cents, borde) * 1000.0).toLong()
+                } else {
+                    // Afinada, silencio o casi: no hay pulso que dar.
+                    proximoPulsoMs = ahora + 250L
+                }
+            }
+            reloj.postDelayed(this, 100L)
+        }
+    }
+
+    private fun arrancarEstrobo() {
+        reloj.removeCallbacks(tareaEstrobo)
+        proximoPulsoMs = 0L
+        if (estado.varianteAviso == VarianteAviso.ESTROBO) reloj.postDelayed(tareaEstrobo, 100L)
+    }
+
+    private fun pararEstrobo() {
+        reloj.removeCallbacks(tareaEstrobo)
+    }
+
     private fun cambiarPestana(p: Pestana) {
         if (p == estado.pestana) return
         detenerTodo()
@@ -542,7 +597,10 @@ class MainActivity : ComponentActivity() {
         estado = estado.copy(avisosSonido = nuevo)
         if (nuevo) {
             // Que se oiga el aviso que se acaba de encender.
+            arrancarEstrobo()
             sonarAviso(Aviso.BAJA)
+        } else {
+            pararEstrobo()
         }
         hablar(if (nuevo) "Avisos por sonido, marcada" else "Avisos por sonido, desmarcada")
     }
@@ -631,6 +689,9 @@ class MainActivity : ComponentActivity() {
         val nueva = estado.varianteAviso.siguiente()
         ajustes.varianteAviso = nueva
         estado = estado.copy(varianteAviso = nueva, mensaje = "Aviso: " + nueva.nombre)
+        // Si se sale del estrobo, el reloj para; si se entra, arranca y el
+        // propio aviso que suena debajo es el primer pulso o el acorde.
+        arrancarEstrobo()
         if (estado.avisosSonido) sonarAviso(Aviso.BAJA)
         hablar("Aviso: " + nueva.nombre)
     }
@@ -798,6 +859,7 @@ class MainActivity : ComponentActivity() {
         diagnostico.fuente = cap.fuente + "; " + cap.efectos
         estado = estado.copy(escuchando = true, error = "", mensaje = "Escuchando la cuerda " + c.numero + ", " + c.nota + ".", detalle = "")
         hablar("Escuchando la cuerda " + c.numero + ", " + c.nota)
+        arrancarEstrobo()
     }
 
     private fun detenerEscucha() {
@@ -812,6 +874,7 @@ class MainActivity : ComponentActivity() {
         mantenerAuto.olvidar()
         mantenerGuiada.olvidar()
         avisoSilencio.reiniciar()
+        pararEstrobo()
         if (estado.escuchando || estado.escuchandoAuto) {
             estado = estado.copy(
                 escuchando = false,
@@ -880,6 +943,7 @@ class MainActivity : ComponentActivity() {
             autoSegura = false
         )
         hablar("Escuchando")
+        arrancarEstrobo()
     }
 
     /**
@@ -1404,13 +1468,17 @@ class MainActivity : ComponentActivity() {
     /** Suena el aviso y dice cuanto duro, como se llama y si sono de verdad. */
     private fun sonarAviso(aviso: Aviso): Sonado {
         val fs = 48000
-        // La direccion del sonido es la direccion que se le da a la clavija: si
-        // la cuerda esta baja, el aviso sube. La forma, notas o pitido, la elige
-        // la persona en Mas opciones, y las dos dicen lo mismo.
+        // La altura del sonido dice donde esta la cuerda: si esta baja, el tono
+        // es grave. La forma (notas, pitido o estrobo) la elige la persona en
+        // Mas opciones, y las tres dicen lo mismo.
         // "Casi" no tiene sonido propio: Jose lo pidio asi el 28 de diciembre
         // ("creo que no hace falta, lo dejariamos para un aviso por voz tal vez").
         // La voz lo sigue diciendo.
-        val sonido = Avisos.muestras(aviso, estado.varianteAviso, Sonidos.FS, objetivoAviso)
+        val sonido = if (estado.varianteAviso == VarianteAviso.ESTROBO) {
+            sonidoEstrobo(aviso)
+        } else {
+            Avisos.muestras(aviso, estado.varianteAviso, Sonidos.FS, objetivoAviso)
+        }
         val nombre = when (aviso) {
             Aviso.BAJA -> "subir"
             Aviso.ALTA -> "bajar"
@@ -1420,6 +1488,31 @@ class MainActivity : ComponentActivity() {
         if (sonido == null) return Sonado(0L, null, false)
         val sono = Reproductor.sonar(fs, sonido)
         return Sonado(sonido.size.toLong() * 1000L / fs, nombre, sono)
+    }
+
+    /**
+     * El sonido del aviso en la variante de estrobo.
+     *
+     * Un cambio de estado toca su pulso en el acto, y el reloj lo sigue
+     * repitiendo mientras el estado no cambie (tareaEstrobo). El acorde de
+     * llegada suena una sola vez. La nota y el tempo salen de EstroboSonoro.
+     */
+    private fun sonidoEstrobo(aviso: Aviso): FloatArray? {
+        val objetivo = objetivoAviso
+        if (objetivo <= 0.0) return null
+        return when (aviso) {
+            Aviso.AFINADA -> EstroboSonoro.acorde(objetivo)
+            Aviso.BAJA, Aviso.ALTA -> {
+                val cents = estado.cents
+                val borde = Musica.bandaEntra(objetivo)
+                // El pulso ya sono: el reloj espera su turno entero para no
+                // pisarlo con otro pulso encima.
+                proximoPulsoMs = System.currentTimeMillis() +
+                    (EstroboSonoro.intervaloS(cents, borde) * 1000.0).toLong()
+                EstroboSonoro.pulso(objetivo, aviso == Aviso.BAJA, cents, borde)
+            }
+            else -> null
+        }
     }
 
     /**
