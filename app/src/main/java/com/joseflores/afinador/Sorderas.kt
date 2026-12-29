@@ -45,6 +45,19 @@ object Sorderas {
     fun puedeSonar(ahoraMs: Long, sonidoPropioHastaMs: Long): Boolean = ahoraMs >= sonidoPropioHastaMs
 
     /**
+     * Si el detector puede leer ahora.
+     *
+     * Mientras la app misma suena, no: el microfono la oye a ella. Con el aviso
+     * de afinada en la nota de la cuerda esto deja de ser una precaucion y pasa
+     * a ser obligatorio: si la app lee su propio pitido, se cree que la cuerda
+     * esta afinada.
+     *
+     * Es la misma ventana que calla el aviso ([puedeSonar]), asi que cubre el
+     * aviso entero: la duracion de las muestras mas la cola del altavoz.
+     */
+    fun puedeLeer(ahoraMs: Long, sonidoPropioHastaMs: Long): Boolean = ahoraMs >= sonidoPropioHastaMs
+
+    /**
      * Un cambio de estado que no viene de una pulsacion nueva se anuncia solo si
      * la app no esta sonando ni hablando: si se anunciara lo que ella misma
      * acaba de decir, se contestaria sola.

@@ -51,6 +51,11 @@ class MainActivity : ComponentActivity() {
      */
     @Volatile private var sonidoPropioHastaMs = 0L
     /**
+     * La frecuencia de la cuerda que se esta afinando, para el aviso de afinada:
+     * suena en esa nota. La pone el hilo del audio en cada cuadro.
+     */
+    @Volatile private var objetivoAviso = 0.0
+    /**
      * Una pulsacion que llego mientras el detector descartaba el ataque.
      *
      * El detector marca la pulsacion en el cuadro del golpe, y ese cuadro no da
@@ -909,6 +914,10 @@ class MainActivity : ComponentActivity() {
         val ahora = System.currentTimeMillis()
         anotarLectura(a, ahora, d.pisoAprendidoDb())
         if (a.pulsacion) pulsacionPendiente = true
+        // Mientras la app suena, no se lee: el microfono la oye a ella. Con el
+        // aviso de afinada en la nota de la cuerda, leer aqui seria creerse la
+        // cuerda afinada por el propio pitido.
+        if (!Sorderas.puedeLeer(ahora, sonidoPropioHastaMs)) return
         // El lector de pantalla ya no para el analisis: solo la voz. Se sigue
         // midiendo y pintando aunque el lector este hablando.
         //
@@ -921,12 +930,10 @@ class MainActivity : ComponentActivity() {
         }
         if (a.enAtaque) {
             // Todavia es el ataque del pulso: no hay lectura, y el contador de
-            // los 300 ms arranca despues del ataque, no antes. La mediana se
-            // conserva: tirarla dejaba las primeras lecturas sin filtrar.
-            estabilidadAuto?.reiniciarAviso()
-            ultimoAvisoEmitido = Aviso.SILENCIO
-            afinadaDicha = false
-            ultimoNivelFino = -1
+            // los 400 ms arranca despues del ataque, no antes. Antes se
+            // reiniciaba el aviso aqui, y cada pulsacion borraba el estado: el
+            // primer numero que decia la app era el del ataque. Ahora se
+            // conserva todo, como hace Twangle con sus cuadros de asentamiento.
             return
         }
         if (reiniciarEstabilidad) {
@@ -981,6 +988,7 @@ class MainActivity : ComponentActivity() {
         val indice = if (cuerdaFijada >= 0) cuerdaFijada else (sostenida ?: return)
         val cuerda = estado.afinacion.cuerdas.getOrNull(indice) ?: return
         val objetivoCuerda = Musica.objetivo(cuerda.midi, estado.escucha)
+        objetivoAviso = objetivoCuerda
 
         if (indice != cuerdaDetectada) {
             cuerdaDetectada = indice
@@ -1223,9 +1231,12 @@ class MainActivity : ComponentActivity() {
         val d = detector ?: return
         val e = estabilidad ?: return
         val a = d.analizar(hop, objetivo)
+        objetivoAviso = objetivo
         val ahora = System.currentTimeMillis()
         anotarLectura(a, ahora, d.pisoAprendidoDb())
         if (a.pulsacion) pulsacionPendiente = true
+        // La app no se escucha a si misma (ver procesarAuto).
+        if (!Sorderas.puedeLeer(ahora, sonidoPropioHastaMs)) return
 
         // El tono sostenido: mientras dura, la pantalla no decide (ver
         // procesarAuto). Lo que diga el lector de pantalla no entra aqui: eso
@@ -1237,9 +1248,8 @@ class MainActivity : ComponentActivity() {
         // Ataque del pulso: los primeros 150 ms no son la cuerda. La mediana se
         // conserva, igual que en el modo automatico.
         if (a.enAtaque) {
-            e.reiniciarAviso()
-            ultimoAviso = Aviso.SILENCIO
-            ultimoAvisoEmitido = Aviso.SILENCIO
+            // El ataque no es lectura: se sostiene lo que ya habia (ver
+            // procesarAuto).
             return
         }
         if (reiniciarEstabilidad) {
@@ -1443,7 +1453,7 @@ class MainActivity : ComponentActivity() {
         // "Casi" no tiene sonido propio: Jose lo pidio asi el 28 de diciembre
         // ("creo que no hace falta, lo dejariamos para un aviso por voz tal vez").
         // La voz lo sigue diciendo.
-        val sonido = Avisos.muestras(aviso, estado.varianteAviso)
+        val sonido = Avisos.muestras(aviso, estado.varianteAviso, Sonidos.FS, objetivoAviso)
         val nombre = when (aviso) {
             Aviso.BAJA -> "subir"
             Aviso.ALTA -> "bajar"

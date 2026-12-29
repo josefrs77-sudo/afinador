@@ -85,8 +85,18 @@ object Avisos {
     /** Hay que bajar: un pitido mas agudo y solo. */
     val PITIDO_BAJAR = listOf(NotaAviso(1046.50, 120))
 
-    /** Afinada: dos pitidos iguales, el segundo largo. */
+    /** Afinada: dos pitidos iguales, el segundo largo. Se usan solo si no se sabe la cuerda. */
     val PITIDO_AFINADA = listOf(NotaAviso(880.00, 90), NotaAviso(880.00, 140))
+
+    /**
+     * Por debajo de esta frecuencia la nota se sube de octava. El altavoz de un
+     * telefono casi no da nada por debajo de 500 Hz, asi que una cuerda grave
+     * tocada en su octava no se oiria.
+     */
+    const val PISO_ACORDE_HZ = 300.0
+
+    /** Armonicos del acorde de afinada: la nota, su octava y su docena. */
+    val ARMONICOS_ACORDE = doubleArrayOf(1.0, 0.5, 0.25)
 
     /**
      * Fuerza de la variante de pitido, medida como valor eficaz.
@@ -151,8 +161,18 @@ object Avisos {
      * Devuelve null cuando ese aviso no tiene sonido propio: NINGUNO, SILENCIO
      * e INESTABLE no suenan, y "casi" lo dice la voz, no un sonido.
      */
-    fun muestras(aviso: Aviso, variante: VarianteAviso, fs: Int = Sonidos.FS): FloatArray? {
+    fun muestras(
+        aviso: Aviso,
+        variante: VarianteAviso,
+        fs: Int = Sonidos.FS,
+        objetivoHz: Double = 0.0
+    ): FloatArray? {
         if (variante == VarianteAviso.PITIDO) {
+            // Afinada suena en la nota de la cuerda que se esta afinando: dos
+            // veces, para que sirva de referencia de oido. Jose, 29 de diciembre:
+            // "lo que hace Twangle es una nota larga con el sonido de la cuerda
+            // que esta afinada".
+            if (aviso == Aviso.AFINADA && objetivoHz > 0.0) return afinadaDeLaCuerda(objetivoHz, fs)
             val pitido = when (aviso) {
                 Aviso.BAJA -> PITIDO_SUBIR
                 Aviso.ALTA -> PITIDO_BAJAR
@@ -168,6 +188,27 @@ object Avisos {
             else -> return null
         }
         return muestras(notas, fs)
+    }
+
+    /**
+     * El aviso de afinada a la nota de la cuerda: dos toques, el segundo largo,
+     * con la nota, su octava y su docena.
+     *
+     * Por que esos tres: la fundamental sola no la da el altavoz del telefono en
+     * las cuerdas graves (el Mi 2 son 82,41 Hz, y por debajo de 500 Hz el
+     * altavoz casi no responde), y el oido reconstruye la nota que falta con los
+     * armonicos: es la fundamental ausente. Con la nota, su octava y su docena
+     * se oye la nota de la cuerda aunque la fundamental no suene.
+     *
+     * Y por que se sube de octava: para que la mas grave de las tres caiga en la
+     * zona que el altavoz si da. Se sube hasta [PISO_ACORDE_HZ] como minimo, o
+     * sea dos octavas en el Mi grave (329,63) y una en el La (440).
+     */
+    private fun afinadaDeLaCuerda(objetivoHz: Double, fs: Int): FloatArray {
+        var f = objetivoHz
+        while (f < PISO_ACORDE_HZ) f *= 2.0
+        val notas = listOf(NotaAviso(f, 90, 1.0), NotaAviso(f, 140, 0.85))
+        return muestras(notas, fs, NIVEL_PITIDO, ARMONICOS_ACORDE, SEPARACION_PITIDO_MS)
     }
 
     /** Una nota con timbre de instrumento y envolvente suave, sin chasquido. */

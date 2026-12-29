@@ -1941,6 +1941,74 @@ class MotorTest {
     }
 
     @Test
+    fun elAvisoDeAfinadaSuenaEnLaNotaDeLaCuerdaSubidaDeOctava() {
+        // Jose, 29 de diciembre: "lo que hace Twangle es una nota larga con el
+        // sonido de la cuerda que esta afinada". El aviso de afinada suena en la
+        // nota de la cuerda, subida de octava hasta que el altavoz la da.
+        val miGrave = Avisos.muestras(Aviso.AFINADA, VarianteAviso.PITIDO, 48000, 82.41)!!
+        assertEquals("el Mi grave, dos octavas arriba", 329.64, fundamentalDe(miGrave), 3.0)
+        val la = Avisos.muestras(Aviso.AFINADA, VarianteAviso.PITIDO, 48000, 110.0)!!
+        assertEquals("el La, una octava arriba", 440.0, fundamentalDe(la), 3.0)
+        val miAgudo = Avisos.muestras(Aviso.AFINADA, VarianteAviso.PITIDO, 48000, 329.63)!!
+        assertEquals("el Mi agudo ya esta en la zona: se queda", 329.63, fundamentalDe(miAgudo), 3.0)
+        // Sin saber la cuerda sigue habiendo aviso, en el tono de siempre.
+        val sinCuerda = Avisos.muestras(Aviso.AFINADA, VarianteAviso.PITIDO, 48000, 0.0)!!
+        assertTrue("sin cuerda, el de siempre", fundamentalDe(sinCuerda) > 800.0)
+        // Y las notas de subir y bajar no cambian por saber la cuerda.
+        val subir = Avisos.muestras(Aviso.BAJA, VarianteAviso.PITIDO, 48000, 82.41)!!
+        assertEquals("subir sigue en su tono", 698.46, fundamentalDe(subir), 6.0)
+    }
+
+    @Test
+    fun elAvisoDeAfinadaSonDosToquesYNoSeLeeMientrasSuena() {
+        // El riesgo de tocar la nota de la cuerda: que el microfono oiga el aviso
+        // y la app se crea la cuerda afinada. Mientras la app suena no se lee, y
+        // la ventana cubre el aviso entero, los dos toques y la cola.
+        val m = Avisos.muestras(Aviso.AFINADA, VarianteAviso.PITIDO, 48000, 82.41)!!
+        val ms = m.size * 1000L / 48000
+        assertEquals("dos toques de 90 y 140 ms, con 50 de separacion", 280L, ms)
+        val inicio = 10_000L
+        val hasta = inicio + ms + Umbral.COLA_SORDERA_MS
+        assertFalse("mientras suena, no se lee", Sorderas.puedeLeer(inicio + ms - 1L, hasta))
+        assertTrue("pasada la cola, si", Sorderas.puedeLeer(hasta, hasta))
+        // Dos toques: dos tramos con sonido separados por silencio. Se mira la
+        // envolvente en ventanas de 5 ms, no la onda, que cruza el cero a cada
+        // periodo.
+        val paso = 240
+        var tramos = 0
+        var dentro = false
+        var i = 0
+        while (i + paso <= m.size) {
+            var suma = 0.0
+            for (k in i until i + paso) suma += m[k].toDouble() * m[k]
+            val rms = sqrt(suma / paso)
+            if (rms > 0.01) {
+                if (!dentro) { tramos++; dentro = true }
+            } else {
+                dentro = false
+            }
+            i += paso
+        }
+        assertEquals("son dos toques", 2, tramos)
+    }
+
+    /** La fundamental de un sonido, por autocorrelacion, para las pruebas del acorde. */
+    private fun fundamentalDe(m: FloatArray, fs: Int = 48000): Double {
+        var mejorLag = 0
+        var mejor = -1.0
+        for (lag in (fs / 2000)..(fs / 100)) {
+            var suma = 0.0
+            var i = 0
+            while (i < m.size - lag) {
+                suma += m[i].toDouble() * m[i + lag]
+                i++
+            }
+            if (suma > mejor) { mejor = suma; mejorLag = lag }
+        }
+        return if (mejorLag > 0) fs.toDouble() / mejorLag else 0.0
+    }
+
+    @Test
     fun elPitidoSubeUnTonoYMedioYLasNotasNoSeTocan() {
         // Jose, 28 de diciembre: "no hace falta nada mas, ponlos como debe de ser;
         // y no modifiques el primer sonido, solamente el de pitidos". El pitido
