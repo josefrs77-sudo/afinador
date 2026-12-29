@@ -117,13 +117,14 @@ class MainActivity : ComponentActivity() {
     /** El audio de otro que suena por el altavoz, como la voz del lector de pantalla. */
     private var audioAjeno: AudioAjeno? = null
     /**
-     * Sordera por el lector de pantalla. NO apaga el analisis: solo la voz.
+     * La ventana del lector de pantalla. NO apaga el analisis y, desde el 28 de
+     * diciembre, tampoco la voz: Jose decidio que la voz es de la app y no espera
+     * al lector. Queda como dato del diagnostico y para saber que lecturas se
+     * tomaron con el lector sonando.
      * Se rearma con cada aviso de que otra app esta hablando y caduca sola a los
      * Sorderas.TOPE_LECTOR_MS como red de seguridad.
      */
     @Volatile private var lectorHastaMs = 0L
-    /** Lo que la voz no pudo decir porque el lector estaba hablando. */
-    private val vozPendiente = Sorderas.Pendiente()
     /** Veces que aparecio audio de accesibilidad mientras hablaba la propia app. */
     private var audioAjenoMientrasHablaba = 0
     /** Los ultimos cambios, para poder revisar despues por que no sono. */
@@ -225,7 +226,6 @@ class MainActivity : ComponentActivity() {
         try { tts?.stop() } catch (e: Exception) { }
         vigilanteVoz.termino()
         reloj.removeCallbacks(tareaVigilante)
-        vozPendiente.limpiar()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -312,7 +312,6 @@ class MainActivity : ComponentActivity() {
                     lectorAvisos = 0
                 }
                 lectorHastaMs = ahora + Umbral.COLA_SORDERA_MS
-                reloj.post { decirLoPendiente() }
             } else if (Sorderas.armarLector(sonandoOtro = true, appHablando = hablaLaApp)) {
                 // Un renglon por episodio, no uno por aviso: los avisos del
                 // sistema llegan decenas por segundo y llenaban el registro.
@@ -1478,24 +1477,6 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Dice lo que quedo pendiente cuando el lector calle. La voz vuelve en el
-     * acto, sin esperar plazo: el plazo solo esta para el caso de que el aviso
-     * de que el lector termino no llegue.
-     */
-    private fun decirLoPendiente() {
-        val ahora = System.currentTimeMillis()
-        // Si la frase ya caduco, tomar la tira: es un numero de otro momento y
-        // decirlo ahora contradice al sonido que suena en este.
-        val texto = vozPendiente.tomar(ahora) ?: return
-        if (!Sorderas.puedeHablar(ahora, lectorHastaMs)) {
-            vozPendiente.guardar(texto, ahora)
-            return
-        }
-        if (!vozLista || vigilanteVoz.hablando() || !(estado.voz || estado.vozAuto)) return
-        mandarDecir(texto, TextToSpeech.QUEUE_ADD)
-    }
-
-    /**
      * Lo que se dice cuando la persona pulsa y el estado no cambio.
      *
      * Es el estado de ahora, con la misma cadencia de siempre: la accion y el
@@ -1522,27 +1503,19 @@ class MainActivity : ComponentActivity() {
         // Sin el minimo de dos segundos: si el pulso, ya hay motivo para hablar.
         // Queda un minimo corto, solo para no encadenar dos frases a medias.
         if (ahora - ultimaVozMs < Umbral.MINIMO_ENTRE_PULSACIONES_MS) return false
-        if (!Sorderas.puedeHablar(ahora, lectorHastaMs)) {
-            vozPendiente.guardar(texto, ahora)
-            return false
-        }
         return mandarDecir(texto, TextToSpeech.QUEUE_FLUSH)
     }
 
     /**
      * Manda decir TEXTO. La voz ya no ensordece la app: antes se ponia aqui una
      * espera del largo de la frase, y con el lector hablando cada pocos segundos
-     * eso dejaba el analisis parado y la app muda. Ahora solo el pitido propio
-     * calla el aviso, y lo hace por su duracion real.
+     * eso dejaba el analisis parado y la app muda. Despues se quito tambien la
+     * espera del lector: Jose, 28 de diciembre, "la voz es de la app y no espera
+     * al lector". Aqui ya no hay ninguna condicion de audio: la voz habla cuando
+     * toca.
      */
     private fun mandarDecir(texto: String, modo: Int): Boolean {
         val ahora = System.currentTimeMillis()
-        // El lector manda sobre el altavoz: si esta hablando, el afinador se
-        // calla y guarda la frase para decirla en cuanto calle.
-        if (!Sorderas.puedeHablar(ahora, lectorHastaMs)) {
-            vozPendiente.guardar(texto, ahora)
-            return false
-        }
         ultimaVozMs = ahora
         ultimaFrase = texto
         ultimaFraseMs = ahora

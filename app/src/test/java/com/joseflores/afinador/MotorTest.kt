@@ -1303,11 +1303,15 @@ class MotorTest {
     }
 
     @Test
-    fun elPitidoPropioNoParaElAnalisisYElLectorSoloCallaLaVoz() {
+    fun elPitidoPropioNoParaElAnalisisNiElLectorParaLaVoz() {
         // La app ya no se ensordece con su propia voz: antes ponia una espera del
         // largo de la frase, y con el lector hablando cada pocos segundos el
         // analisis se quedaba parado. Eso es lo que se sentia como "los avisos
         // no suenan" y como que la app se queda muda.
+        //
+        // Y desde el 28 de diciembre la voz tampoco espera al lector (Jose:
+        // "la voz es de la app y no espera al lector"). No queda ninguna
+        // funcion que la calle: `puedeHablar` se fue con la espera.
         val ahora = 10_000L
         val pitidoSonando = ahora + 200L
         assertFalse(
@@ -1331,19 +1335,6 @@ class MotorTest {
             Sorderas.puedeAnunciar(ahora, pitidoSonando, vozPropia = false)
         )
 
-        val lectorHablando = ahora + 2_500L
-        assertFalse(
-            "la voz espera a que el lector calle",
-            Sorderas.puedeHablar(ahora, lectorHastaMs = lectorHablando)
-        )
-        assertTrue(
-            "en cuanto el lector calla, la voz vuelve sin plazo",
-            Sorderas.puedeHablar(lectorHablando, lectorHastaMs = lectorHablando)
-        )
-        assertTrue(
-            "la voz ya no espera a la app: no queda sordera propia que la calle",
-            Sorderas.puedeHablar(ahora, lectorHastaMs = 0L)
-        )
         assertEquals("el tope del lector es la red de seguridad", 3000L, Sorderas.TOPE_LECTOR_MS)
 
         assertFalse(
@@ -1358,38 +1349,6 @@ class MotorTest {
             "si no hay audio de otro, no se arma",
             Sorderas.armarLector(sonandoOtro = false, appHablando = false)
         )
-
-        val pendiente = Sorderas.Pendiente()
-        assertFalse("al principio no hay nada pendiente", pendiente.hay(1000L))
-        pendiente.guardar("Esta baja", 1000L)
-        pendiente.guardar("Afinada", 1200L)
-        assertTrue(pendiente.hay(1300L))
-        assertEquals("se dice lo ultimo, no la cola entera", "Afinada", pendiente.tomar(1400L))
-        assertFalse("y no se dice dos veces", pendiente.hay(1500L))
-        assertTrue("tomar sin nada devuelve null", pendiente.tomar(1600L) == null)
-    }
-
-    @Test
-    fun laFraseGuardadaCaducaYNoSeDiceTarde() {
-        // Jose, 28 de diciembre: "da el cero con la voz pero el sonido dice que le
-        // falta subir o bajar", y al reves. Una frase guardada es un numero de
-        // un momento: dicho veinte segundos despues contradice al sonido de
-        // ahora. Si no se pudo decir a tiempo, se tira.
-        val p = Sorderas.Pendiente()
-        p.guardar("Baja cinco", 1000L)
-        assertEquals("recien guardada, se dice", "Baja cinco", p.tomar(2000L))
-        p.guardar("Baja cinco", 1000L)
-        assertTrue(
-            "pasada la vigencia ya no vale",
-            p.tomar(1000L + Sorderas.VIGENCIA_PENDIENTE_MS + 1L) == null
-        )
-        p.guardar("Sube tres", 5000L)
-        assertFalse(
-            "y hay() lo dice igual",
-            p.hay(5000L + Sorderas.VIGENCIA_PENDIENTE_MS + 1L)
-        )
-        assertEquals("una frase nueva vuelve a valer", "Sube tres", p.tomar(5100L))
-        assertTrue("la vigencia es corta a proposito", Sorderas.VIGENCIA_PENDIENTE_MS <= 2000L)
     }
 
     @Test
@@ -1579,13 +1538,12 @@ class MotorTest {
 
     @Test
     fun elPitidoNoEsperaAlLector() {
-        // El pitido y la voz tienen esperas distintas (Sorderas.kt:41-61): el
-        // pitido solo espera a su propio sonido anterior; la voz espera al
-        // lector. Jose pregunto si el pitido pasa por la ventana del lector: no
-        // pasa, y por eso no puede quedarse callado por el lector ni por una
-        // notificacion.
+        // El pitido solo espera a su propio sonido anterior (Sorderas.kt:47).
+        // Jose pregunto si pasa por la ventana del lector: no pasa, y por eso no
+        // puede quedarse callado por el lector ni por una notificacion. La voz
+        // tampoco: desde el 28 de diciembre no consulta la ventana.
         assertTrue("el pitido suena aunque el lector hable", Sorderas.puedeSonar(1000L, sonidoPropioHastaMs = 0L))
-        assertFalse("la voz si espera al lector", Sorderas.puedeHablar(1000L, lectorHastaMs = 3000L))
+        assertFalse("pero si espera a su propio pitido", Sorderas.puedeSonar(1000L, sonidoPropioHastaMs = 1300L))
     }
 
     @Test

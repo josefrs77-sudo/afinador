@@ -82,8 +82,18 @@ object Avisos {
     /** Octava equivocada: dos pitidos que bajan. */
     val PITIDO_OCTAVA = listOf(NotaAviso(587.33, 120), NotaAviso(392.00, 120))
 
-    /** Fuerza de la variante de pitido, medida como valor eficaz. Provisional. */
-    const val NIVEL_PITIDO = 0.10
+    /**
+     * Fuerza de la variante de pitido, medida como valor eficaz.
+     *
+     * Jose, 28 de diciembre: el pitido "se oye mas bajo" que las notas. Se sube
+     * de 0,10 a 0,14 (+2,9 dB), medido: de -20,0 a -17,1 dBFS de valor eficaz y
+     * de -15,8 a -12,9 de pico, con 12,9 dB de margen hasta el fondo de escala.
+     * Lo acerca a las notas (0,15) sin llegar: el pitido tiene que seguir siendo
+     * mas discreto que el aviso de notas.
+     *
+     * El nivel de las notas no se toca.
+     */
+    const val NIVEL_PITIDO = 0.14
 
     /** El pitido es un seno: solo la fundamental, sin parciales. */
     val ARMONICOS_PITIDO = doubleArrayOf(1.0)

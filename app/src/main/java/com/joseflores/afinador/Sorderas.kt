@@ -14,8 +14,12 @@ package com.joseflores.afinador
  *
  * Lector: cuando otra app habla por el altavoz (el lector de pantalla), el
  * microfono tambien la oye, pero eso NO es razon para dejar de analizar ni para
- * dejar de pintar la pantalla: solo para que la voz del afinador no hable encima
- * del lector. En cuanto el lector calla, la voz vuelve, sin plazo.
+ * dejar de pintar la pantalla. Tampoco para callar la voz: Jose lo decidio el 28
+ * de diciembre ("la voz es de la app y no espera al lector"). Antes habia una
+ * espera que callaba la voz hasta 3 s mientras el lector hablaba, y con el lector
+ * hablando cada pocos segundos la app se quedaba muda. La ventana del lector
+ * queda solo como dato del diagnostico y para saber que lecturas se tomaron con
+ * el lector sonando.
  *
  * Antes habia una sola sordera que lo apagaba todo, y ademas la ponia la propia
  * voz con el largo de la frase: con el lector hablando cada pocos segundos, la
@@ -31,12 +35,6 @@ object Sorderas {
      * la voz vuelve igual. No es un tiempo de espera normal.
      */
     const val TOPE_LECTOR_MS = 3000L
-
-    /**
-     * Cuanto vale una frase guardada para la voz. Mas que esto es un numero de
-     * otro momento, y decirlo contradice lo que la app dice ahora.
-     */
-    const val VIGENCIA_PENDIENTE_MS = 1500L
 
     /**
      * Se puede sonar salvo que la app misma este sonando un pitido.
@@ -56,9 +54,6 @@ object Sorderas {
      */
     fun puedeAnunciar(ahoraMs: Long, sonidoPropioHastaMs: Long, vozPropia: Boolean): Boolean =
         puedeSonar(ahoraMs, sonidoPropioHastaMs) && !vozPropia
-
-    /** La voz espera a que el lector calle. La sordera propia ya no la calla. */
-    fun puedeHablar(ahoraMs: Long, lectorHastaMs: Long): Boolean = ahoraMs >= lectorHastaMs
 
     /**
      * Lo que se deja hablar entre una ventana del lector y la siguiente.
@@ -119,47 +114,4 @@ object Sorderas {
      */
     fun armarLector(sonandoOtro: Boolean, appHablando: Boolean): Boolean = sonandoOtro && !appHablando
 
-    /**
-     * Lo que la voz no pudo decir porque el lector estaba hablando.
-     *
-     * Se guarda una sola frase, la ultima: si el estado cambio mientras el lector
-     * hablaba, lo que interesa es el estado de ahora, no la cola entera.
-     *
-     * Y caduca. Una frase guardada es un numero medido en un momento: dicho
-     * veinte segundos despues contradice lo que la app esta diciendo ahora con
-     * el sonido. Eso es justo lo que Jose reporto el 28 de diciembre: "da el cero
-     * con la voz pero el sonido dice que le falta subir o bajar", y al reves. Si
-     * la frase no se pudo decir a tiempo, se tira: mejor callar que decir un
-     * numero viejo.
-     */
-    class Pendiente(private val vigenciaMs: Long = VIGENCIA_PENDIENTE_MS) {
-
-        private var texto: String? = null
-        private var desdeMs = 0L
-
-        fun guardar(frase: String, ahoraMs: Long) {
-            if (frase.isNotEmpty()) {
-                texto = frase
-                desdeMs = ahoraMs
-            }
-        }
-
-        /** Hay algo que decir y todavia vale la pena decirlo. */
-        fun hay(ahoraMs: Long): Boolean = texto != null && ahoraMs - desdeMs <= vigenciaMs
-
-        /**
-         * Devuelve lo guardado y lo borra: no se dice dos veces. Si ya caduco
-         * devuelve null, que es la forma de tirarlo.
-         */
-        fun tomar(ahoraMs: Long): String? {
-            val t = texto
-            texto = null
-            if (t == null || ahoraMs - desdeMs > vigenciaMs) return null
-            return t
-        }
-
-        fun limpiar() {
-            texto = null
-        }
-    }
 }
