@@ -60,23 +60,33 @@ object Avisos {
     /**
      * La variante de pitido: una nota sola por aviso, sin armonicos.
      *
-     * Los numeros son los que Jose escucho en "avisos 4 pitido.wav" el 28 de
-     * diciembre. El nivel y las duraciones todavia no son definitivos: estan
-     * aqui juntos, en estas listas y en las dos constantes de abajo, para que
-     * cambiarlos sea un solo sitio.
+     * Jose, 28 de diciembre: "ponlos como debe de ser; y no modifiques el primer
+     * sonido, solamente el de pitidos". Las notas se quedan exactamente como
+     * estaban y el pitido sube un tono y medio (factor 1,5), que es lo que se
+     * llevo a las dos WAV de esa tarde.
+     *
+     * Por que sube: por debajo de 500 Hz el altavoz del telefono casi no da
+     * nada (medido en dos moviles, jeremyallin.blogspot.com/2015/05/
+     * mobile-phone-speaker-frequency-response.html) y su zona fuerte esta entre
+     * 600 y 1400 Hz (HTC One, soundandvision.com/content/
+     * htc-one-video-and-audio-measurements-page-2). El pitido de subir estaba
+     * en 466 Hz, justo en la zona sorda. La nota mas aguda de G Strings, 1000
+     * Hz, cae en medio de la banda nueva.
+     *
+     * Las duraciones son las de antes. Los intervalos tambien: todo esta un tono
+     * y medio arriba, asi que la direccion se sigue oyendo igual (si la cuerda
+     * esta baja, el pitido es mas grave que el de bajar).
      *
      * Sin armonicos a proposito: un seno pelado suena a maquina, que es lo que
-     * busca esta variante, corta y discreta. La direccion sigue siendo la misma
-     * que en las notas: si la cuerda esta baja, el pitido es mas grave que el
-     * de bajar, y se aprende igual.
+     * busca esta variante, corta y discreta.
      */
-    val PITIDO_SUBIR = listOf(NotaAviso(466.16, 120))
+    val PITIDO_SUBIR = listOf(NotaAviso(698.46, 120))
 
     /** Hay que bajar: un pitido mas agudo y solo. */
-    val PITIDO_BAJAR = listOf(NotaAviso(698.46, 120))
+    val PITIDO_BAJAR = listOf(NotaAviso(1046.50, 120))
 
     /** Afinada: dos pitidos iguales, el segundo largo. */
-    val PITIDO_AFINADA = listOf(NotaAviso(587.33, 90), NotaAviso(587.33, 140))
+    val PITIDO_AFINADA = listOf(NotaAviso(880.00, 90), NotaAviso(880.00, 140))
 
     /**
      * Fuerza de la variante de pitido, medida como valor eficaz.

@@ -1848,6 +1848,40 @@ class MotorTest {
     }
 
     @Test
+    fun elPitidoSubeUnTonoYMedioYLasNotasNoSeTocan() {
+        // Jose, 28 de diciembre: "no hace falta nada mas, ponlos como debe de ser;
+        // y no modifiques el primer sonido, solamente el de pitidos". El pitido
+        // sube un tono y medio para salir de la zona donde el altavoz del
+        // telefono casi no da nada; las notas se quedan exactamente como estaban,
+        // con su altura y su volumen.
+        assertEquals(698.46, Avisos.PITIDO_SUBIR.single().frecuencia, 0.01)
+        assertEquals(1046.50, Avisos.PITIDO_BAJAR.single().frecuencia, 0.01)
+        assertEquals(880.00, Avisos.PITIDO_AFINADA[0].frecuencia, 0.01)
+        assertEquals(880.00, Avisos.PITIDO_AFINADA[1].frecuencia, 0.01)
+        assertTrue(
+            "la direccion sigue por altura: subir mas grave que bajar",
+            Avisos.PITIDO_SUBIR.single().frecuencia < Avisos.PITIDO_BAJAR.single().frecuencia
+        )
+        assertTrue(
+            "y afinada en medio",
+            Avisos.PITIDO_SUBIR.single().frecuencia < Avisos.PITIDO_AFINADA[0].frecuencia &&
+                Avisos.PITIDO_AFINADA[0].frecuencia < Avisos.PITIDO_BAJAR.single().frecuencia
+        )
+        // Duraciones de hoy.
+        assertEquals(120, Avisos.PITIDO_SUBIR.single().ms)
+        assertEquals(120, Avisos.PITIDO_BAJAR.single().ms)
+        assertEquals(listOf(90, 140), Avisos.PITIDO_AFINADA.map { it.ms })
+        // Y las notas, intactas: alturas, duraciones y nivel.
+        assertEquals(listOf(659.26, 783.99), Avisos.SUBIR.map { it.frecuencia })
+        assertEquals(listOf(783.99, 659.26), Avisos.BAJAR.map { it.frecuencia })
+        assertEquals(listOf(523.25, 659.26, 783.99), Avisos.AFINADA.map { it.frecuencia })
+        assertEquals(listOf(90, 170), Avisos.SUBIR.map { it.ms })
+        assertEquals(listOf(90, 90, 240), Avisos.AFINADA.map { it.ms })
+        assertEquals("el nivel de las notas no se toca", 0.15, Avisos.NIVEL, 0.0001)
+        assertEquals("y el del pitido ya estaba en 0,14", 0.14, Avisos.NIVEL_PITIDO, 0.0001)
+    }
+
+    @Test
     fun elPitidoSuenaDistintoDeLasNotasYMasCorto() {
         // La variante tiene que cambiar lo que suena, no solo la etiqueta: el
         // mismo aviso dicho de dos formas, y el pitido mas corto que las notas.
