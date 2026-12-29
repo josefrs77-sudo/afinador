@@ -1766,7 +1766,14 @@ class MainActivity : ComponentActivity() {
         sb.appendLine("Audio que arma la ventana ahora: " + (audioAjeno?.usosQueArman() ?: "no se puede saber"))
         sb.appendLine("Otro audio sonando ahora (no arma nada): " + (audioAjeno?.usosQueNoArman() ?: "no se puede saber"))
         sb.appendLine("Veces que el lector hablaba mientras la app hablaba: " + audioAjenoMientrasHablaba)
-        sb.appendLine("Voz de la app: " + if (estado.vozAuto) "encendida" else "apagada" +
+        // Las dos casillas, cada una con su nombre, y si el motor de voz
+        // arranco. Antes esta linea decia "Voz de la app" y leia la casilla del
+        // automatico: con la de sonidos marcada decia "apagada", y desde fuera
+        // parecia que la voz estaba apagada cuando no lo estaba. Jose, 29 de
+        // diciembre, con el diagnostico en la mano.
+        sb.appendLine("Voz de la app en sonidos: " + if (estado.voz) "encendida" else "apagada" +
+            " · en automático: " + if (estado.vozAuto) "encendida" else "apagada" +
+            " · motor de voz: " + if (vozLista) "listo" else "no arrancó" +
             " · voz del lector: " + if (hayLectorPantalla()) "sí" else "no")
         sb.appendLine("Última frase de la app: " + if (ultimaFrase.isEmpty()) "ninguna" else "\"" + ultimaFrase + "\" hace " + ((ahora - ultimaFraseMs) / 1000L) + " s")
         sb.appendLine("En pantalla dice: " + estado.mensaje)
