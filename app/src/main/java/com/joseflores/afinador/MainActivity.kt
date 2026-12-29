@@ -1434,10 +1434,12 @@ class MainActivity : ComponentActivity() {
      * de que el lector termino no llegue.
      */
     private fun decirLoPendiente() {
-        val texto = vozPendiente.tomar() ?: return
         val ahora = System.currentTimeMillis()
+        // Si la frase ya caduco, tomar la tira: es un numero de otro momento y
+        // decirlo ahora contradice al sonido que suena en este.
+        val texto = vozPendiente.tomar(ahora) ?: return
         if (!Sorderas.puedeHablar(ahora, lectorHastaMs)) {
-            vozPendiente.guardar(texto)
+            vozPendiente.guardar(texto, ahora)
             return
         }
         if (!vozLista || vigilanteVoz.hablando() || !(estado.voz || estado.vozAuto)) return
@@ -1472,7 +1474,7 @@ class MainActivity : ComponentActivity() {
         // Queda un minimo corto, solo para no encadenar dos frases a medias.
         if (ahora - ultimaVozMs < Umbral.MINIMO_ENTRE_PULSACIONES_MS) return false
         if (!Sorderas.puedeHablar(ahora, lectorHastaMs)) {
-            vozPendiente.guardar(texto)
+            vozPendiente.guardar(texto, ahora)
             return false
         }
         return mandarDecir(texto, TextToSpeech.QUEUE_FLUSH)
@@ -1489,7 +1491,7 @@ class MainActivity : ComponentActivity() {
         // El lector manda sobre el altavoz: si esta hablando, el afinador se
         // calla y guarda la frase para decirla en cuanto calle.
         if (!Sorderas.puedeHablar(ahora, lectorHastaMs)) {
-            vozPendiente.guardar(texto)
+            vozPendiente.guardar(texto, ahora)
             return false
         }
         ultimaVozMs = ahora

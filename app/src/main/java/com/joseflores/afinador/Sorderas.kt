@@ -33,6 +33,12 @@ object Sorderas {
     const val TOPE_LECTOR_MS = 3000L
 
     /**
+     * Cuanto vale una frase guardada para la voz. Mas que esto es un numero de
+     * otro momento, y decirlo contradice lo que la app dice ahora.
+     */
+    const val VIGENCIA_PENDIENTE_MS = 1500L
+
+    /**
      * Se puede sonar salvo que la app misma este sonando un pitido.
      *
      * Ojo: esto no apaga el analisis. El detector sigue midiendo y la pantalla
@@ -55,6 +61,19 @@ object Sorderas {
     fun puedeHablar(ahoraMs: Long, lectorHastaMs: Long): Boolean = ahoraMs >= lectorHastaMs
 
     /**
+     * Lo que se deja hablar entre una ventana del lector y la siguiente.
+     *
+     * El tope de [TOPE_LECTOR_MS] es la red de seguridad para que la voz vuelva
+     * aunque no llegue el aviso de que el lector callo. Pero si Android reporta
+     * al lector como sonando sin parar, cada caducidad armaba otra ventana y la
+     * voz no volvia nunca: el 28 de diciembre el diagnostico de Jose traia ocho
+     * renglones "Ventana del lector armada" seguidos, uno cada 3 segundos, sin
+     * una sola frase dicha en medio. Con este descanso la voz tiene su turno
+     * entre ventana y ventana, aunque el lector siga sonando.
+     */
+    const val DESCANSO_LECTOR_MS = 2000L
+
+    /**
      * Si este aviso de audio ajeno abre un episodio nuevo del lector.
      *
      * Android avisa cada vez que cambia la lista de lo que esta sonando, y eso
@@ -63,11 +82,13 @@ object Sorderas {
      * todo el rato. Si cada aviso rearmara la ventana, el tope de 3 s no caducaria
      * nunca y la voz del afinador no volveria nunca.
      *
-     * Se arma solo cuando antes no lo estaba, o cuando la ventana ya caduco: eso
-     * segundo cubre el caso de que el aviso de "el lector callo" no llegue.
+     * Se arma solo cuando antes no lo estaba, o cuando la ventana ya caduco y
+     * ademas paso el descanso: lo primero cubre el caso de que el aviso de "el
+     * lector callo" no llegue, y lo segundo que la voz tenga su turno cuando el
+     * lector no calla nunca.
      */
     fun nuevoEpisodio(armada: Boolean, ahoraMs: Long, lectorHastaMs: Long): Boolean =
-        !armada || ahoraMs >= lectorHastaMs
+        !armada || ahoraMs - lectorHastaMs >= DESCANSO_LECTOR_MS
 
     /**
      * Armar la ventana del lector cuando aparece audio de accesibilidad.
@@ -83,21 +104,37 @@ object Sorderas {
      *
      * Se guarda una sola frase, la ultima: si el estado cambio mientras el lector
      * hablaba, lo que interesa es el estado de ahora, no la cola entera.
+     *
+     * Y caduca. Una frase guardada es un numero medido en un momento: dicho
+     * veinte segundos despues contradice lo que la app esta diciendo ahora con
+     * el sonido. Eso es justo lo que Jose reporto el 28 de diciembre: "da el cero
+     * con la voz pero el sonido dice que le falta subir o bajar", y al reves. Si
+     * la frase no se pudo decir a tiempo, se tira: mejor callar que decir un
+     * numero viejo.
      */
-    class Pendiente {
+    class Pendiente(private val vigenciaMs: Long = VIGENCIA_PENDIENTE_MS) {
 
         private var texto: String? = null
+        private var desdeMs = 0L
 
-        fun guardar(frase: String) {
-            if (frase.isNotEmpty()) texto = frase
+        fun guardar(frase: String, ahoraMs: Long) {
+            if (frase.isNotEmpty()) {
+                texto = frase
+                desdeMs = ahoraMs
+            }
         }
 
-        fun hay(): Boolean = texto != null
+        /** Hay algo que decir y todavia vale la pena decirlo. */
+        fun hay(ahoraMs: Long): Boolean = texto != null && ahoraMs - desdeMs <= vigenciaMs
 
-        /** Devuelve lo guardado y lo borra: no se dice dos veces. */
-        fun tomar(): String? {
+        /**
+         * Devuelve lo guardado y lo borra: no se dice dos veces. Si ya caduco
+         * devuelve null, que es la forma de tirarlo.
+         */
+        fun tomar(ahoraMs: Long): String? {
             val t = texto
             texto = null
+            if (t == null || ahoraMs - desdeMs > vigenciaMs) return null
             return t
         }
 

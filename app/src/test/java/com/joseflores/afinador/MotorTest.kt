@@ -1276,13 +1276,36 @@ class MotorTest {
         )
 
         val pendiente = Sorderas.Pendiente()
-        assertFalse("al principio no hay nada pendiente", pendiente.hay())
-        pendiente.guardar("Esta baja")
-        pendiente.guardar("Afinada")
-        assertTrue(pendiente.hay())
-        assertEquals("se dice lo ultimo, no la cola entera", "Afinada", pendiente.tomar())
-        assertFalse("y no se dice dos veces", pendiente.hay())
-        assertTrue("tomar sin nada devuelve null", pendiente.tomar() == null)
+        assertFalse("al principio no hay nada pendiente", pendiente.hay(1000L))
+        pendiente.guardar("Esta baja", 1000L)
+        pendiente.guardar("Afinada", 1200L)
+        assertTrue(pendiente.hay(1300L))
+        assertEquals("se dice lo ultimo, no la cola entera", "Afinada", pendiente.tomar(1400L))
+        assertFalse("y no se dice dos veces", pendiente.hay(1500L))
+        assertTrue("tomar sin nada devuelve null", pendiente.tomar(1600L) == null)
+    }
+
+    @Test
+    fun laFraseGuardadaCaducaYNoSeDiceTarde() {
+        // Jose, 28 de diciembre: "da el cero con la voz pero el sonido dice que le
+        // falta subir o bajar", y al reves. Una frase guardada es un numero de
+        // un momento: dicho veinte segundos despues contradice al sonido de
+        // ahora. Si no se pudo decir a tiempo, se tira.
+        val p = Sorderas.Pendiente()
+        p.guardar("Baja cinco", 1000L)
+        assertEquals("recien guardada, se dice", "Baja cinco", p.tomar(2000L))
+        p.guardar("Baja cinco", 1000L)
+        assertTrue(
+            "pasada la vigencia ya no vale",
+            p.tomar(1000L + Sorderas.VIGENCIA_PENDIENTE_MS + 1L) == null
+        )
+        p.guardar("Sube tres", 5000L)
+        assertFalse(
+            "y hay() lo dice igual",
+            p.hay(5000L + Sorderas.VIGENCIA_PENDIENTE_MS + 1L)
+        )
+        assertEquals("una frase nueva vuelve a valer", "Sube tres", p.tomar(5100L))
+        assertTrue("la vigencia es corta a proposito", Sorderas.VIGENCIA_PENDIENTE_MS <= 2000L)
     }
 
     @Test
@@ -1534,10 +1557,24 @@ class MotorTest {
             "el segundo, con la ventana viva, no la rearma",
             Sorderas.nuevoEpisodio(armada = true, ahora + 100L, armada)
         )
-        assertTrue(
-            "si el tope caduco, se puede armar otra vez",
+        // Cambio del 28 de diciembre: antes, en cuanto caducaba el tope se armaba
+        // otra ventana, y con el lector reportado sin parar la voz no volvia
+        // nunca (el diagnostico de Jose traia ocho renglones "Ventana del lector
+        // armada" seguidos, uno cada 3 s). Ahora, despues del tope, la voz tiene
+        // su turno antes de que se pueda armar otra.
+        assertFalse(
+            "al caducar el tope todavia no se rearma: la voz tiene su turno",
             Sorderas.nuevoEpisodio(armada = true, armada, armada)
         )
+        assertTrue(
+            "pasado el descanso, se arma otra vez",
+            Sorderas.nuevoEpisodio(armada = true, armada + Sorderas.DESCANSO_LECTOR_MS, armada)
+        )
+        assertTrue(
+            "y si el lector callo, el siguiente episodio se arma en el acto",
+            Sorderas.nuevoEpisodio(armada = false, armada + 100L, 0L)
+        )
+        assertTrue("el descanso deja hablar", Sorderas.DESCANSO_LECTOR_MS >= 1000L)
     }
 
     @Test
