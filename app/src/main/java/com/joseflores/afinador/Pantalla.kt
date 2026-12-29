@@ -30,11 +30,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
@@ -223,13 +221,16 @@ private fun PantallaSonidos(
                 }
         )
 
+        // Sin region viva: se probo y no anuncia. Jose, 29 de diciembre, con
+        // TalkBack: "tampoco anuncia el estado". La documentacion de Compose
+        // dice que una region viva anuncia los cambios del nodo, pero hay
+        // reportes de que no dispara (issuetracker.google.com/issues/225780131),
+        // y en este telefono no lo hace. El estado lo dice la voz de la app, que
+        // no depende del lector: el lector lo lee al pasar, y ya esta.
         Text(
             text = estado.mensaje,
             fontSize = 24.sp,
-            modifier = Modifier.semantics {
-                liveRegion = LiveRegionMode.Polite
-                contentDescription = estado.mensaje
-            }
+            modifier = Modifier.semantics { contentDescription = estado.mensaje }
         )
         // La aguja y su numero son una sola parada para el lector de pantalla:
         // lo que la aguja dibuja (el lado, el centro) y el numero, en una frase.
@@ -259,11 +260,13 @@ private fun PantallaSonidos(
             }
         }
         if (estado.error.isNotEmpty()) {
+            // Lo que importa del error ya lo dice la voz al aparecer; aqui
+            // queda el detalle tecnico, que se lee al pasar. Sin region viva por
+            // lo mismo que el mensaje.
             Text(
                 text = estado.error,
                 fontSize = 18.sp,
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                color = MaterialTheme.colorScheme.error
             )
         }
 
@@ -721,13 +724,12 @@ private fun PantallaAutomatico(
             fontWeight = FontWeight.Bold,
             modifier = Modifier.semantics { heading() }
         )
+        // Sin region viva, por lo mismo que en la pestana de sonidos: no
+        // anuncia, y el estado lo dice la voz de la app.
         Text(
             text = estado.mensaje,
             fontSize = 24.sp,
-            modifier = Modifier.semantics {
-                liveRegion = LiveRegionMode.Polite
-                contentDescription = estado.mensaje
-            }
+            modifier = Modifier.semantics { contentDescription = estado.mensaje }
         )
         // Igual que en la pestana de sonidos: el estrobo dibujado y su numero,
         // en una sola parada y una sola frase.
