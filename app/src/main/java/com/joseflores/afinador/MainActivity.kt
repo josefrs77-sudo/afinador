@@ -115,6 +115,8 @@ class MainActivity : ComponentActivity() {
         }
     }
     private var ultimoAvisoEmitido = Aviso.SILENCIO
+    /** La ultima razon por la que la voz no hablo, para no repetirla en el registro. */
+    private var ultimaRazonVoz: String? = null
     private var cascadaAnotada = false
     private val diagnostico = Diagnostico()
     /** Elige la cuerda en la pestana Automatico sin que parpadee. */
@@ -1433,7 +1435,16 @@ class MainActivity : ComponentActivity() {
                     // segundos de las frases normales se comia la mitad.
                     else -> hablarSiConviene(mensaje, estado.voz, Umbral.MINIMO_ENTRE_ESTADOS_MS)
                 }
-                if (hablado) dijo = mensaje
+                if (hablado) {
+                    dijo = mensaje
+                    ultimaRazonVoz = null
+                } else {
+                    val razon = razonDeNoHablar(estado.voz, Umbral.MINIMO_ENTRE_ESTADOS_MS)
+                    if (razon != ultimaRazonVoz) {
+                        ultimaRazonVoz = razon
+                        diagnostico.nota("La voz no dijo \"" + mensaje + "\": " + razon + ".")
+                    }
+                }
             }
             // Se anota un cambio de aviso y tambien cada pulsacion nueva: asi
             // una pulsacion que no cambio nada deja su renglon con el motivo.
@@ -1540,6 +1551,23 @@ class MainActivity : ComponentActivity() {
      * encima de una frase a medias y no dos veces seguidas. Con el afinador
      * variando, hablar en cada lectura es un tartamudeo incomprensible.
      */
+    /**
+     * Por que la voz no dijo lo que tenia que decir, en palabras.
+     *
+     * Es para el diagnostico: sin esto, un renglon con "voz" vacio no dice si
+     * la casilla estaba apagada, si el motor no arranco o si la app estaba
+     * hablando todavia. Jose, 29 de diciembre: con la casilla marcada no se oia
+     * nada, y habia que poder saber por que.
+     */
+    private fun razonDeNoHablar(activo: Boolean, minimoMs: Long): String = when {
+        !vozLista -> "el motor de voz no esta listo"
+        !activo -> "la casilla de voz esta apagada"
+        vigilanteVoz.hablando() -> "la app todavia estaba hablando"
+        System.currentTimeMillis() - ultimaVozMs < minimoMs ->
+            "hacia menos de " + minimoMs + " ms de la frase anterior"
+        else -> "no se sabe por que"
+    }
+
     private fun hablarSiConviene(
         texto: String,
         activo: Boolean = estado.voz,
