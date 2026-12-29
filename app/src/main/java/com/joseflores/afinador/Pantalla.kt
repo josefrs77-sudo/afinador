@@ -1,6 +1,7 @@
 package com.joseflores.afinador
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -30,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -119,7 +121,7 @@ fun Pantalla(
             when {
                 estado.ventana == Ventana.OPCIONES ->
                     PantallaOpciones(
-                        estado, onElegirAfinacion, onElegirTimbre, onAlternarVoz,
+                        estado, onElegirAfinacion, onElegirTimbre,
                         onCambiarPrecision, onCambiarEscucha, onCambiarSensibilidad,
                         onCambiarFuenteAudio, onCambiarModoTono, onAlternarModo,
                         onCambiarVarianteAviso, onAbrir, onIrA
@@ -130,7 +132,10 @@ fun Pantalla(
                         onAlternarAvisosSonido, onAlternarVozAuto, onCorregirAuto
                     )
                 else ->
-                    PantallaSonidos(estado, onElegirCuerda, onAlternarEscucha, onAlternarTono)
+                    PantallaSonidos(
+                        estado, onElegirCuerda, onAlternarEscucha, onAlternarTono,
+                        onAlternarVoz
+                    )
             }
         }
         // La barra de abajo es el unico sitio desde donde se abre "Mas
@@ -200,7 +205,8 @@ private fun PantallaSonidos(
     estado: EstadoUi,
     onElegirCuerda: (Int) -> Unit,
     onAlternarEscucha: () -> Unit,
-    onAlternarTono: () -> Unit
+    onAlternarTono: () -> Unit,
+    onAlternarVoz: () -> Unit
 ) {
     val cuerda = estado.afinacion.cuerdas.getOrNull(estado.indiceCuerda) ?: estado.afinacion.cuerdas[0]
     Column(
@@ -353,6 +359,38 @@ private fun PantallaSonidos(
             ) { Text("Parar el tono", fontSize = 20.sp) }
         }
 
+        // La casilla de voz de esta pestaña vive aqui, con lo suyo, y no
+        // escondida en Mas opciones: Jose, 29 de diciembre, "por que la casilla
+        // de voz de Sonidos no esta en la pestaña Sonidos como la de
+        // Automatico". Antes estaban las dos en sitios distintos y no habia
+        // forma de saber cual mandaba en cada pestaña.
+        //
+        // El lector la dice una sola vez y con su valor: la fila entera es el
+        // interruptor, y lo de dentro queda mudo para el lector, que si no
+        // repetiria la frase dos veces (el interruptor y su texto).
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp)
+                .clickable(role = Role.Switch) { onAlternarVoz() }
+                .semantics {
+                    contentDescription = "Avisos por voz en sonidos, " +
+                        if (estado.voz) "encendidos" else "apagados"
+                }
+        ) {
+            Switch(
+                checked = estado.voz,
+                onCheckedChange = null,
+                modifier = Modifier.clearAndSetSemantics { }
+            )
+            Text(
+                "  Avisos por voz en sonidos",
+                fontSize = 18.sp,
+                modifier = Modifier.clearAndSetSemantics { }
+            )
+        }
+
         Spacer(Modifier.height(24.dp))
     }
 }
@@ -362,7 +400,6 @@ private fun PantallaOpciones(
     estado: EstadoUi,
     onElegirAfinacion: (Afinacion) -> Unit,
     onElegirTimbre: (Timbre) -> Unit,
-    onAlternarVoz: () -> Unit,
     onCambiarPrecision: () -> Unit,
     onCambiarEscucha: () -> Unit,
     onCambiarSensibilidad: () -> Unit,
@@ -467,20 +504,6 @@ private fun PantallaOpciones(
             fontWeight = FontWeight.Bold,
             modifier = Modifier.semantics { heading() }
         )
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Switch(
-                checked = estado.voz,
-                onCheckedChange = { onAlternarVoz() },
-                modifier = Modifier.semantics {
-                    contentDescription = "Avisos por voz en sonidos, " +
-                        if (estado.voz) "marcada" else "desmarcada"
-                }
-            )
-            // El nombre dice en que pestana manda: hay otra casilla igual en el
-            // automatico, y con el mismo nombre en las dos no habia forma de
-            // saber cual estaba encendida. Jose, 29 de diciembre.
-            Text("  Avisos por voz en sonidos", fontSize = 18.sp)
-        }
         // El aviso del modo automatico, en una linea con el valor dentro de la
         // etiqueta: un toque pasa de notas a pitido y de pitido a estrobo, y
         // luego vuelve a notas, igual que Sensibilidad o Fuente de audio. Es un
