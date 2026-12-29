@@ -2146,6 +2146,39 @@ class MotorTest {
         }
     }
 
+    @Test
+    fun elAvisoDeAfinadaLlevaElTimbreDeSuVariante() {
+        // La nota y la octava son las mismas en las dos. Lo que cambia es el
+        // timbre: las notas con sus cinco armonicos, el pitido con los tres del
+        // acorde. Jose eligio el de cinco despues de oirlos.
+        var f = 82.41
+        while (f < Avisos.PISO_ACORDE_HZ) f *= 2.0
+        val toques = listOf(NotaAviso(f, 90, 1.0), NotaAviso(f, 140, 0.85))
+        assertTrue(
+            "las notas, con su timbre de cinco armonicos",
+            Avisos.muestras(Aviso.AFINADA, VarianteAviso.NOTAS, 48000, 82.41)!!.contentEquals(
+                Avisos.muestras(toques, 48000, Avisos.NIVEL, Avisos.ARMONICOS, Avisos.SEPARACION_MS)
+            )
+        )
+        assertTrue(
+            "el pitido, con los tres del acorde",
+            Avisos.muestras(Aviso.AFINADA, VarianteAviso.PITIDO, 48000, 82.41)!!.contentEquals(
+                Avisos.muestras(
+                    toques, 48000, Avisos.NIVEL_PITIDO,
+                    Avisos.ARMONICOS_ACORDE, Avisos.SEPARACION_PITIDO_MS
+                )
+            )
+        )
+        assertFalse(
+            "y no son el mismo sonido",
+            Avisos.muestras(Aviso.AFINADA, VarianteAviso.NOTAS, 48000, 82.41)!!.contentEquals(
+                Avisos.muestras(Aviso.AFINADA, VarianteAviso.PITIDO, 48000, 82.41)
+            )
+        )
+        // De cinco parciales no se pasa: mas alla no mejora la altura.
+        assertEquals(5, Avisos.ARMONICOS.size)
+    }
+
     /** Cuantos tramos con sonido tiene una muestra, en ventanas de 5 ms. */
     private fun contarToques(m: FloatArray): Int {
         val paso = 240

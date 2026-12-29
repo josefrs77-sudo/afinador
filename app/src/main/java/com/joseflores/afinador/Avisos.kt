@@ -210,19 +210,29 @@ object Avisos {
      * zona que el altavoz si da. Se sube hasta [PISO_ACORDE_HZ] como minimo, o
      * sea dos octavas en el Mi grave (329,63) y una en el La (440).
      *
-     * La subida de octava y los armonicos son iguales en las dos variantes. Lo
-     * unico que cambia es el nivel y la separacion entre los dos toques, que es
-     * lo que cada variante ya tenia medido: las notas a 0,15 y 30 ms, el pitido
-     * a 0,14 y 50 ms. La diferencia de nivel son 0,6 dB, o sea nada; se deja asi
-     * para no mover dos numeros que ya estaban medidos y probados.
+     * La nota y la subida de octava son iguales en las dos variantes. Lo que
+     * cambia es el timbre, el nivel y la separacion: cada variante pone lo que
+     * ya tenia medido. Las notas llevan su timbre de instrumento, con sus cinco
+     * armonicos; el pitido, los tres del acorde, que es lo que necesita para que
+     * el altavoz de la nota en las cuerdas graves.
+     *
+     * Jose eligio el timbre de cinco armonicos para las notas el 29 de
+     * diciembre, despues de oir los dos. Lo respalda la literatura: con mas
+     * armonicos se discrimina mejor la altura (Trainor y cols., Perception &
+     * Psychophysics, https://link.springer.com/article/10.3758/BF03213102), y
+     * los armonicos que mandan sobre la altura estan siempre entre los seis mas
+     * bajos (Moore, Glasberg y Peters 1985, JASA 77, 1853). De cinco no se pasa:
+     * mas alla no mejora la altura y solo añade brillo.
      */
     private fun afinadaDeLaCuerda(objetivoHz: Double, fs: Int, variante: VarianteAviso): FloatArray {
         var f = objetivoHz
         while (f < PISO_ACORDE_HZ) f *= 2.0
         val notas = listOf(NotaAviso(f, 90, 1.0), NotaAviso(f, 140, 0.85))
-        val nivel = if (variante == VarianteAviso.PITIDO) NIVEL_PITIDO else NIVEL
-        val separacion = if (variante == VarianteAviso.PITIDO) SEPARACION_PITIDO_MS else SEPARACION_MS
-        return muestras(notas, fs, nivel, ARMONICOS_ACORDE, separacion)
+        val pitido = variante == VarianteAviso.PITIDO
+        val nivel = if (pitido) NIVEL_PITIDO else NIVEL
+        val separacion = if (pitido) SEPARACION_PITIDO_MS else SEPARACION_MS
+        val armonicos = if (pitido) ARMONICOS_ACORDE else ARMONICOS
+        return muestras(notas, fs, nivel, armonicos, separacion)
     }
 
     /** Una nota con timbre de instrumento y envolvente suave, sin chasquido. */
