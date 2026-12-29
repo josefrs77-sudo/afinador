@@ -1079,8 +1079,13 @@ class MainActivity : ComponentActivity() {
             // no quedarse sin confirmacion. Un cambio de estado que no viene de
             // una pulsacion espera a que la app calle, para no contestarse sola.
             val porPulsacion = dePulsacion && Sorderas.puedeSonar(ahoraSonido, sonidoPropioHastaMs)
-            val anunciar = porPulsacion ||
-                (cambio && Sorderas.puedeAnunciar(ahoraSonido, sonidoPropioHastaMs, vigilanteVoz.hablando()))
+            // El pitido ya no espera a la voz de la app. Antes, un cambio de estado
+            // solo sonaba si la app estaba callada, y como la voz dice el numero en
+            // cada pulsacion, el "afinada" que llega medio segundo despues se
+            // quedaba sin sonido: Jose, 28 de diciembre, "aunque este en cero cents
+            // no me marca como afinada". El pitido solo tiene que esperar a su
+            // propio sonido anterior, para que el microfono no se oiga a si mismo.
+            val anunciar = porPulsacion || (cambio && Sorderas.puedeSonar(ahoraSonido, sonidoPropioHastaMs))
             // La anticascada y el corte de 6 en 5 s cuentan solo cambios de
             // estado: una pulsacion la pide la persona y no puede hacer cascada.
             val demasiadoSeguido = cambio && !porPulsacion && ahoraSonido - ultimoAvisoSonadoMs < 400L
@@ -1115,10 +1120,10 @@ class MainActivity : ComponentActivity() {
             }
             val frase = textoVoz ?: if (porPulsacion) fraseDePulsacion(aviso, centsVoz) else null
             if (anunciar && frase != null) {
-                val hablado = if (porPulsacion) {
-                    decirDePulsacion(frase, estado.vozAuto)
-                } else {
-                    hablarSiConviene(frase, estado.vozAuto)
+                val hablado = when {
+                    porPulsacion -> decirDePulsacion(frase, estado.vozAuto)
+                    aviso == Aviso.AFINADA -> hablarAfinada(frase, estado.vozAuto)
+                    else -> hablarSiConviene(frase, estado.vozAuto)
                 }
                 if (hablado) dijo = frase
             }
@@ -1308,8 +1313,10 @@ class MainActivity : ComponentActivity() {
             // mantiene una lectura vieja no se anuncia nada: seria decir el
             // estado de hace un momento como si fuera el de ahora.
             val porPulsacion = dePulsacion && !manteniendo && Sorderas.puedeSonar(ahoraSonido, sonidoPropioHastaMs)
+            // Igual que en el automatico: el pitido no espera a la voz, solo a su
+            // propio sonido. Mientras se mantiene una lectura vieja si se calla.
             val anunciar = porPulsacion ||
-                (cambio && !manteniendo && Sorderas.puedeAnunciar(ahoraSonido, sonidoPropioHastaMs, vigilanteVoz.hablando()))
+                (cambio && !manteniendo && Sorderas.puedeSonar(ahoraSonido, sonidoPropioHastaMs))
             if (anunciar) {
                 // Un minimo entre avisos y un tope de avisos seguidos: si algo
                 // hiciera que la lectura oscile, esto corta la cascada en vez
@@ -1349,10 +1356,10 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
-                val hablado = if (porPulsacion) {
-                    decirDePulsacion(mensaje, estado.voz)
-                } else {
-                    hablarSiConviene(mensaje)
+                val hablado = when {
+                    porPulsacion -> decirDePulsacion(mensaje, estado.voz)
+                    aviso == Aviso.AFINADA -> hablarAfinada(mensaje, estado.voz)
+                    else -> hablarSiConviene(mensaje)
                 }
                 if (hablado) dijo = mensaje
             } else {
@@ -1445,6 +1452,25 @@ class MainActivity : ComponentActivity() {
         val ahora = System.currentTimeMillis()
         if (ahora - ultimaVozMs < 2000L) return false
         return mandarDecir(texto, TextToSpeech.QUEUE_ADD)
+    }
+
+    /**
+     * Dice "Afinada" sin esperar los dos segundos de las frases normales.
+     *
+     * Es la noticia que importa, y llega medio segundo despues de la pulsacion,
+     * justo cuando la voz todavia esta diciendo el numero de antes. Con el
+     * minimo de dos segundos se quedaba sin decir, y Jose lo reporto el 28 de
+     * diciembre: "aunque este en cero cents no me marca como afinada". Aqui solo
+     * se respeta el minimo corto, para no cortar una frase a medias, y si hay
+     * que cortarla se corta: el numero de antes ya no vale.
+     */
+    private fun hablarAfinada(texto: String, activo: Boolean = estado.voz): Boolean {
+        if (texto.isEmpty() || !activo || !vozLista) return false
+        val ahora = System.currentTimeMillis()
+        if (vigilanteVoz.hablando() && ahora - ultimaVozMs < Umbral.MINIMO_ENTRE_PULSACIONES_MS) {
+            return false
+        }
+        return mandarDecir(texto, TextToSpeech.QUEUE_FLUSH)
     }
 
     /**

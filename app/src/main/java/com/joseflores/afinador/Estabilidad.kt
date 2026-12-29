@@ -133,6 +133,18 @@ class Estabilidad(
         ultimaDeriva = !nivelDb.isNaN() && estado != Aviso.SILENCIO && cercaDeLaPuerta &&
             nivelDb < nivelDelAviso - Umbral.CAIDA_DB
 
+        // Y se cumple lo que dice el comentario de arriba. La guardia se
+        // calculaba y no se usaba, y por eso Jose oia "sube" y "baja" con la
+        // misma cuerda ya apagandose (28 de diciembre). Mientras la cuerda se
+        // muere no se cambia de direccion: el aviso se queda en el que estaba.
+        // No se congela todo: entrar en la banda sigue su curso, y una
+        // pulsacion nueva vuelve a dejar mandar a la lectura.
+        if (ultimaDeriva && abs(cents) > bandaEntra &&
+            (estado == Aviso.BAJA || estado == Aviso.ALTA)
+        ) {
+            return estado
+        }
+
         if (abs(cents) <= bandaEntra) {
             if (desdeCerca == 0L) desdeCerca = ahoraMs
             lecturasDentro++

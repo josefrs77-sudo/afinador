@@ -453,6 +453,29 @@ class MotorTest {
         )
     }
 
+    @Test
+    fun elPitidoNoEsperaALaVozDeLaApp() {
+        // Jose, 28 de diciembre: "aunque este en cero cents no me marca como
+        // afinada". El cambio a afinada llegaba mientras la voz decia el numero
+        // de la pulsacion, y la regla vieja callaba el pitido hasta que la app
+        // terminara de hablar. El pitido solo tiene que esperar a su propio
+        // sonido, para que el microfono no se oiga a si mismo; la voz tiene su
+        // propia regla y no necesita gobernar el pitido.
+        val ahora = 1_000L
+        assertTrue(
+            "con la app hablando, el pitido puede sonar",
+            Sorderas.puedeSonar(ahora, sonidoPropioHastaMs = 0L)
+        )
+        assertFalse(
+            "pero la voz no se pone encima de si misma",
+            Sorderas.puedeAnunciar(ahora, sonidoPropioHastaMs = 0L, vozPropia = true)
+        )
+        assertFalse(
+            "y el pitido sigue esperando a su propio pitido",
+            Sorderas.puedeSonar(ahora, sonidoPropioHastaMs = ahora + 100L)
+        )
+    }
+
     private fun lectura(cents: Double, objetivo: Double): Analisis {
         val estado = when {
             cents < -Musica.bandaEntra(objetivo) -> EstadoLectura.BAJA
@@ -1479,21 +1502,36 @@ class MotorTest {
     }
 
     @Test
-    fun laGuardiaDeLaDerivaSoloInformaYNoCongela() {
-        // El congelamiento se quito: con el nivel 12 dB abajo, el aviso cambia
-        // igual, y solo queda la marca de "cuerda que se muere".
+    fun laCuerdaQueSeMuereNoCambiaDeDireccion() {
+        // Jose, 28 de diciembre: "a veces sube y a veces baja el sonido y no
+        // entiendo", con la misma cuerda. Es la deriva de una cuerda que se
+        // apaga: el nivel cae y los cents se van solos. La guardia de
+        // Umbral.kt:152 decia que el aviso no cambia mientras el nivel venga de
+        // mas de 6 dB abajo; el codigo la calculaba y no la usaba. Ahora bloquea
+        // el cambio de direccion, y una pulsacion nueva vuelve a mandar.
         val a2 = Musica.frecuencia(45)
         val e = Estabilidad(Musica.bandaEntra(a2), Musica.bandaSale(a2), Musica.sostenidoMs(a2))
         assertEquals(Aviso.BAJA, e.actualizar(lecturaConNivel(-5.0, a2, 0.2), 1000))
         assertEquals(Aviso.BAJA, e.actualizar(lecturaConNivel(-5.0, a2, 0.2), 1100))
-        assertEquals("la mediana de tres sigue en baja", Aviso.BAJA, e.actualizar(lecturaConNivel(5.0, a2, 0.05), 1200))
-        assertTrue("en esa lectura queda anotada la deriva", e.ultimaDeriva)
-        assertEquals("con cuatro ya manda la nueva", Aviso.ALTA, e.actualizar(lecturaConNivel(5.0, a2, 0.05), 1300))
-        assertEquals("y sigue cambiando", Aviso.ALTA, e.actualizar(lecturaConNivel(5.0, a2, 0.05), 1400))
-        val sano = Estabilidad(Musica.bandaEntra(a2), Musica.bandaSale(a2), Musica.sostenidoMs(a2))
-        sano.actualizar(lecturaConNivel(-5.0, a2, 0.2), 1000)
-        sano.actualizar(lecturaConNivel(-5.0, a2, 0.2), 1100)
-        assertFalse("sin caida no hay deriva", sano.ultimaDeriva)
+        assertFalse("sin caida todavia no hay deriva", e.ultimaDeriva)
+        assertEquals(
+            "la cuerda se apaga y la lectura se va al otro lado",
+            Aviso.BAJA,
+            e.actualizar(lecturaConNivel(5.0, a2, 0.05), 1200)
+        )
+        assertTrue("y queda anotada la deriva", e.ultimaDeriva)
+        assertEquals(
+            "sigue en baja aunque los cents digan alta",
+            Aviso.BAJA,
+            e.actualizar(lecturaConNivel(5.0, a2, 0.05), 1300)
+        )
+        assertEquals("y sigue", Aviso.BAJA, e.actualizar(lecturaConNivel(5.0, a2, 0.05), 1400))
+        assertEquals(
+            "con una pulsacion nueva, la lectura manda otra vez",
+            Aviso.ALTA,
+            e.actualizar(lecturaConNivel(5.0, a2, 0.2), 1500)
+        )
+        assertFalse("y sin caida ya no hay deriva", e.ultimaDeriva)
     }
 
     private fun lecturaConNivel(
