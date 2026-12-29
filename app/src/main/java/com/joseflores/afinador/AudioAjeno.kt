@@ -71,6 +71,21 @@ class AudioAjeno(contexto: Context, private val alCambiar: (Boolean) -> Unit) {
     /** Los usos de audio que hay sonando ahora mismo, en palabras. */
     fun usosAhora(): String = usosTexto(configuracionesActivas())
 
+    /**
+     * Los usos que estan sonando y SI arman la ventana del lector: el lector de
+     * pantalla y un asistente. Es la misma lista que decide [hayVozDeOtro],
+     * dicha en palabras para el diagnostico.
+     */
+    fun usosQueArman(): String =
+        usosTexto(configuracionesActivas().filter { hayVozDeOtro(listOf(it)) })
+
+    /**
+     * Los usos que estan sonando y NO arman la ventana: multimedia,
+     * notificacion, alarma, juego. Suenan, y no callan ni la voz ni el pitido.
+     */
+    fun usosQueNoArman(): String =
+        usosTexto(configuracionesActivas().filter { !hayVozDeOtro(listOf(it)) })
+
     companion object {
 
         /** Nombre corto de un uso de audio, para el diagnostico. */
@@ -98,7 +113,20 @@ class AudioAjeno(contexto: Context, private val alCambiar: (Boolean) -> Unit) {
             return if (usos.isEmpty()) "ninguno" else usos.joinToString(", ")
         }
 
-        /** Si alguna de esas reproducciones es audio de accesibilidad o de un asistente. */
+        /** Si alguna de esas reproducciones es audio de accesibilidad o de un asistente.
+         *
+         * Solo esos dos usos arman la ventana del lector. La documentacion de
+         * Android dice que USAGE_ASSISTANCE_ACCESSIBILITY es "for accessibility,
+         * such as with a screen reader" y USAGE_MEDIA "media, such as music, or
+         * movie soundtracks"; USAGE_NOTIFICATION es "notification".
+         * (developer.android.com/reference/android/media/AudioAttributes)
+         *
+         * Jose, 28 de diciembre: "es posible que los sonidos de notificacion le
+         * esten afectando". No lo hacen: la ventana nunca se armo con ellos. Lo
+         * que decia el renglon del registro era la lista de todo lo que sonaba,
+         * no lo que la armo, y por eso parecia que si. El renglon ya dice las dos
+         * cosas por separado ([Sorderas.lineaDeVentana]).
+         */
         fun hayVozDeOtro(configuraciones: List<AudioPlaybackConfiguration>): Boolean = configuraciones.any { c ->
             try {
                 val uso = c.audioAttributes.usage

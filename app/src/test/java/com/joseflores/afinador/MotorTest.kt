@@ -1552,6 +1552,43 @@ class MotorTest {
     }
 
     @Test
+    fun elRenglonDeLaVentanaSeparaLoQueLaArmoDeLoQueSoloSonaba() {
+        // Jose, 28 de diciembre: "es posible que los sonidos de notificacion le
+        // esten afectando". El renglon decia "la armo: accesibilidad, multimedia,
+        // notificacion" porque ponia ahi TODO lo que sonaba, y parecia que las
+        // notificaciones armaban la ventana. Solo la arma el audio de
+        // accesibilidad (y el de un asistente); multimedia y notificacion suenan
+        // y no callan nada (AudioAjeno.hayVozDeOtro).
+        val linea = Sorderas.lineaDeVentana("accesibilidad", "multimedia, notificacion", 3L)
+        assertTrue("dice quien la armo", linea.contains("la armó: accesibilidad"))
+        assertTrue("y lo demas va aparte", linea.contains("también sonaba: multimedia, notificacion"))
+        assertFalse(
+            "multimedia no puede aparecer como si armara la ventana",
+            linea.contains("la armó: accesibilidad, multimedia")
+        )
+        assertTrue("con su tope", linea.contains("tope 3 s"))
+        assertFalse(
+            "sin otro audio no inventa un segundo renglon",
+            Sorderas.lineaDeVentana("accesibilidad", "ninguno", 3L).contains("también sonaba")
+        )
+        assertTrue(
+            "si no se sabe que sono, lo dice",
+            Sorderas.lineaDeVentana("ninguno", "multimedia", 3L).contains("la armó: no se pudo saber")
+        )
+    }
+
+    @Test
+    fun elPitidoNoEsperaAlLector() {
+        // El pitido y la voz tienen esperas distintas (Sorderas.kt:41-61): el
+        // pitido solo espera a su propio sonido anterior; la voz espera al
+        // lector. Jose pregunto si el pitido pasa por la ventana del lector: no
+        // pasa, y por eso no puede quedarse callado por el lector ni por una
+        // notificacion.
+        assertTrue("el pitido suena aunque el lector hable", Sorderas.puedeSonar(1000L, sonidoPropioHastaMs = 0L))
+        assertFalse("la voz si espera al lector", Sorderas.puedeHablar(1000L, lectorHastaMs = 3000L))
+    }
+
+    @Test
     fun lasSeisCuerdasSiempreSonSeis() {
         // Siempre las seis, aunque no se hayan tocado: asi se distingue "no la
         // toque" de "la toque y no paso nada".

@@ -91,6 +91,26 @@ object Sorderas {
         !armada || ahoraMs - lectorHastaMs >= DESCANSO_LECTOR_MS
 
     /**
+     * El renglon del registro que dice por que se armo la ventana del lector.
+     *
+     * Antes decia "la armo: " y ponia ahi TODO lo que estaba sonando, asi que
+     * un pitido propio (multimedia) o un aviso del telefono (notificacion)
+     * aparecian como si hubieran armado la ventana. No la arman: solo el audio
+     * de accesibilidad y el de un asistente ([armarLector]). Jose lo leyo el 28
+     * de diciembre y concluyo, con razon a la vista del renglon, que las
+     * notificaciones lo estaban afectando. Ahora el renglon separa lo que armo
+     * de lo que solo sonaba.
+     *
+     * @param armadores los usos que arman, ya filtrados, en palabras.
+     * @param otros los usos que sonaban y no arman, en palabras.
+     */
+    fun lineaDeVentana(armadores: String, otros: String, topeSegundos: Long): String {
+        val quien = if (armadores.isBlank() || armadores == "ninguno") "no se pudo saber" else armadores
+        val extra = if (otros.isBlank() || otros == "ninguno") "" else " · también sonaba: " + otros
+        return "la armó: " + quien + extra + " · tope " + topeSegundos + " s"
+    }
+
+    /**
      * Armar la ventana del lector cuando aparece audio de accesibilidad.
      *
      * Solo si el que suena NO es la app: su propia voz tambien puede llegar

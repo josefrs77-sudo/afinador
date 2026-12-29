@@ -333,8 +333,11 @@ class MainActivity : ComponentActivity() {
                     registro.anotar(
                         Entrada(
                             ahora, "Ventana del lector armada",
-                            nota = "la armó: " + (audioAjeno?.usosAhora() ?: "no se pudo saber") +
-                                " · tope " + (Sorderas.TOPE_LECTOR_MS / 1000L) + " s" + cuando
+                            nota = Sorderas.lineaDeVentana(
+                                armadores = audioAjeno?.usosQueArman() ?: "no se pudo saber",
+                                otros = audioAjeno?.usosQueNoArman() ?: "",
+                                topeSegundos = Sorderas.TOPE_LECTOR_MS / 1000L
+                            ) + cuando
                         )
                     )
                 } else {
@@ -350,7 +353,8 @@ class MainActivity : ComponentActivity() {
                     registro.anotar(
                         Entrada(
                             ahora, "Audio de otro mientras la app hablaba",
-                            nota = "uso: " + (audioAjeno?.usosAhora() ?: "no se pudo saber") +
+                            nota = "la app estaba hablando · sonaba: " +
+                                (audioAjeno?.usosQueArman() ?: "no se pudo saber") +
                                 " · no se armó la ventana · veces: " + audioAjenoMientrasHablaba
                         )
                     )
@@ -1664,8 +1668,9 @@ class MainActivity : ComponentActivity() {
             sb.appendLine("Últimos cambios:")
             sb.appendLine(listado)
         }
-        sb.appendLine("Audio de otros ahora: " + (audioAjeno?.usosAhora() ?: "no se puede saber"))
-        sb.appendLine("Veces que hubo audio de otro mientras la app hablaba: " + audioAjenoMientrasHablaba)
+        sb.appendLine("Audio que arma la ventana ahora: " + (audioAjeno?.usosQueArman() ?: "no se puede saber"))
+        sb.appendLine("Otro audio sonando ahora (no arma nada): " + (audioAjeno?.usosQueNoArman() ?: "no se puede saber"))
+        sb.appendLine("Veces que el lector hablaba mientras la app hablaba: " + audioAjenoMientrasHablaba)
         sb.appendLine("Voz de la app: " + if (estado.vozAuto) "encendida" else "apagada" +
             " · voz del lector: " + if (hayLectorPantalla()) "sí" else "no")
         sb.appendLine("Última frase de la app: " + if (ultimaFrase.isEmpty()) "ninguna" else "\"" + ultimaFrase + "\" hace " + ((ahora - ultimaFraseMs) / 1000L) + " s")
