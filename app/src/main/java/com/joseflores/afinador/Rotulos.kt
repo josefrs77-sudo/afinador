@@ -75,12 +75,29 @@ object Rotulos {
             Aviso.SILENCIO, Aviso.INESTABLE -> "Indicador sin lectura"
         }
         // Del detalle solo se usa la frecuencia: los cents ya van dichos.
-        val hz = if (detalle.endsWith(" Hz") && detalle.contains(", ")) {
-            detalle.substringAfter(", ")
-        } else {
-            detalle
-        }
+        val hz = soloHz(detalle)
         return if (hz.isEmpty()) frase + "." else frase + ", " + hz + "."
+    }
+
+    /**
+     * La frecuencia del detalle, sin los cents: "110.0 Hz".
+     *
+     * El detalle viene como "+3 cents, 110.0 Hz"; la pantalla nueva los enseña
+     * en dos renglones, el numero grande y la frecuencia debajo.
+     */
+    fun soloHz(detalle: String): String =
+        if (detalle.endsWith(" Hz") && detalle.contains(", ")) detalle.substringAfter(", ") else detalle
+
+    /**
+     * El numero grande de cents que va debajo de la caja: "+3", "-3", "0".
+     *
+     * Vacio cuando no hay lectura: ahi la caja ya dice que nota espera, y un
+     * cero seria mentira.
+     */
+    fun centsGrande(aviso: Aviso, cents: Double): String = when (aviso) {
+        Aviso.SILENCIO, Aviso.INESTABLE -> ""
+        Aviso.AFINADA -> "0"
+        else -> String.format(java.util.Locale.US, "%+.0f", cents)
     }
 
     /** Lo que dice el lector al corregir la cuerda en automatico: "Es la cuerda 1, Mi 2". */

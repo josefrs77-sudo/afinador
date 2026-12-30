@@ -1,6 +1,7 @@
 package com.joseflores.afinador
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -35,6 +37,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -291,12 +294,33 @@ private fun PantallaSonidos(
                     SeisCuerdas.hz(Musica.objetivo(cuerda.midi, estado.escucha))
             )
             if (estado.detalle.isNotEmpty()) {
-                // Su texto ya va en la frase de arriba.
-                Text(
-                    text = estado.detalle,
-                    fontSize = 18.sp,
-                    modifier = Modifier.clearAndSetSemantics { }
-                )
+                // El numero grande y la frecuencia debajo. Antes era un
+                // renglon de 18 sp con las dos cosas, y la mitad de abajo de la
+                // pantalla se quedaba vacia. Jose, 30 de diciembre: "el espacio
+                // vacio" es lo que mas le molesta. Su texto ya va en la frase de
+                // arriba, asi que aqui no se lee dos veces.
+                Row(
+                    verticalAlignment = Alignment.Bottom,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp)
+                        .clearAndSetSemantics { }
+                ) {
+                    Text(
+                        text = Rotulos.centsGrande(estado.aviso, estado.cents),
+                        fontSize = 44.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (estado.aviso == Aviso.AFINADA) Color(0xFF00A03E)
+                        else MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = Rotulos.soloHz(estado.detalle),
+                        fontSize = 18.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 8.dp)
+                    )
+                }
             }
         }
         if (estado.error.isNotEmpty()) {
@@ -360,7 +384,7 @@ private fun PantallaSonidos(
                     }
                     val modificador = Modifier
                         .weight(1f)
-                        .height(60.dp)
+                        .height(64.dp)
                         .semantics { contentDescription = Rotulos.descripcion(c, sufijo) }
                     if (elegida) {
                         Button(
@@ -402,13 +426,19 @@ private fun PantallaSonidos(
         // El lector la dice una sola vez y con su valor: la fila entera es el
         // interruptor, y lo de dentro queda mudo para el lector, que si no
         // repetiria la frase dos veces (el interruptor y su texto).
-        Casilla(
-            texto = "Avisos por voz en sonidos",
-            valor = estado.voz,
-            encendido = "encendidos",
-            apagado = "apagados",
-            alTocar = onAlternarVoz
-        )
+        // En la misma tarjeta que las casillas del automatico, para que las dos
+        // pestañas se vean igual: antes esta flotaba suelta.
+        Card {
+            Column(modifier = Modifier.padding(12.dp)) {
+                Casilla(
+                    texto = "Avisos por voz en sonidos",
+                    valor = estado.voz,
+                    encendido = "encendidos",
+                    apagado = "apagados",
+                    alTocar = onAlternarVoz
+                )
+            }
+        }
 
         Spacer(Modifier.height(24.dp))
     }
@@ -437,7 +467,7 @@ private fun PantallaOpciones(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Button(
             onClick = { onIrA(Ventana.PRINCIPAL) },
@@ -683,21 +713,26 @@ private fun BarraInferior(
     onIrAPestana: (Pestana) -> Unit,
     onIrA: (Ventana) -> Unit
 ) {
+    // Reparto exacto, sin pesos a ojo. Con 384 dp de ancho:
+    //   12 de margen + 115 + 115 (las dos pestañas iguales) + 18 (separador)
+    //   + 112 ("Mas opciones") + 12 de margen = 384.
+    // Antes las tres cajas median 0,8 / 1,1 / 1,3 y Jose lo noto: "los botones
+    // cargados hacia la izquierda, como si quedara un espacio a la derecha".
+    // Con las pestañas a peso 1 y las opciones a ancho fijo, el reparto es el
+    // mismo en cualquier telefono, y cuando llegue la pestaña cromatica las tres
+    // se reparten solas.
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
         for (p in Pestana.values()) {
             val elegida = estado.pestana == p
             val nombre = if (p == Pestana.SONIDOS) "Sonidos" else "Automático"
-            // El ancho se reparte segun lo que mide cada palabra, para que los
-            // tres rotulos queden del mismo tamano y se encogan por igual.
-            val peso = if (p == Pestana.SONIDOS) 0.8f else 1.1f
             val modificador = Modifier
-                .weight(peso)
-                .height(60.dp)
+                .weight(1f)
+                .height(68.dp)
                 .semantics {
                     contentDescription = "Pestaña " + nombre + if (elegida) ", elegida" else ""
                 }
@@ -717,11 +752,20 @@ private fun BarraInferior(
                 ) { RotuloQueCabe(nombre) }
             }
         }
+        // Un separador de 1 dp con 17 de aire: dice que lo de la derecha no es
+        // otra pestaña, es otra cosa.
+        Spacer(Modifier.width(17.dp))
+        Box(
+            modifier = Modifier
+                .width(1.dp)
+                .height(40.dp)
+                .background(MaterialTheme.colorScheme.outlineVariant)
+        )
         OutlinedButton(
             onClick = { onIrA(Ventana.OPCIONES) },
             modifier = Modifier
-                .weight(1.3f)
-                .height(60.dp)
+                .width(112.dp)
+                .height(68.dp)
                 .semantics { contentDescription = "Más opciones" },
             contentPadding = RellenoDeBarra
         ) { RotuloQueCabe("Más opciones") }
@@ -819,7 +863,7 @@ private fun PantallaAutomatico(
     ) {
         Text(
             text = "Afinador automático",
-            fontSize = 26.sp,
+            fontSize = 28.sp,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.semantics { heading() }
         )
@@ -846,11 +890,28 @@ private fun PantallaAutomatico(
                 afinada = estado.aviso == Aviso.AFINADA
             )
             if (estado.detalle.isNotEmpty()) {
-                Text(
-                    text = estado.detalle,
-                    fontSize = 18.sp,
-                    modifier = Modifier.clearAndSetSemantics { }
-                )
+                Row(
+                    verticalAlignment = Alignment.Bottom,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp)
+                        .clearAndSetSemantics { }
+                ) {
+                    Text(
+                        text = Rotulos.centsGrande(estado.aviso, estado.cents),
+                        fontSize = 44.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (estado.aviso == Aviso.AFINADA) Color(0xFF00A03E)
+                        else MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = Rotulos.soloHz(estado.detalle),
+                        fontSize = 18.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 8.dp)
+                    )
+                }
             }
         }
 

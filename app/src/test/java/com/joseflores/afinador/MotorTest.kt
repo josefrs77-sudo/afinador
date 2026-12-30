@@ -2464,6 +2464,38 @@ class MotorTest {
         assertTrue("la guarda no pasa de un cuarto de segundo", Pulsaciones.GUARDA_MS <= 250L)
     }
 
+
+    // ------------------------------------------------------------------
+    // El numero grande de debajo de la caja
+    // ------------------------------------------------------------------
+
+    @Test
+    fun elNumeroGrandeLlevaSignoYNoMienteSinLectura() {
+        assertEquals("+3", Rotulos.centsGrande(Aviso.ALTA, 3.2))
+        assertEquals("-7", Rotulos.centsGrande(Aviso.BAJA, -6.6))
+        assertEquals("0", Rotulos.centsGrande(Aviso.AFINADA, 0.4))
+        assertEquals("sin lectura no se pone un cero", "", Rotulos.centsGrande(Aviso.SILENCIO, 0.0))
+        assertEquals("", Rotulos.centsGrande(Aviso.INESTABLE, 0.0))
+    }
+
+    @Test
+    fun laFrecuenciaSeSeparaDeLosCents() {
+        assertEquals("110.0 Hz", Rotulos.soloHz("+3 cents, 110.0 Hz"))
+        assertEquals("82.4 Hz", Rotulos.soloHz("-12 cents, 82.4 Hz"))
+        assertEquals("sin detalle no inventa nada", "", Rotulos.soloHz(""))
+        // Lo que no trae la forma esperada se deja tal cual: mejor eso que perderlo.
+        assertEquals("110.0 Hz", Rotulos.soloHz("110.0 Hz"))
+    }
+
+    @Test
+    fun laFraseDelLectorSigueLlevandoLaFrecuencia() {
+        // El renglon grande es solo visual: el lector tiene que seguir oyendo
+        // la frase entera, con la frecuencia.
+        val frase = Rotulos.indicador(Aviso.BAJA, -12.0, "-12 cents, 82.4 Hz")
+        assertTrue(frase.contains("12 cents baja"))
+        assertTrue(frase.contains("82.4 Hz"))
+    }
+
     private fun valorEficaz(m: FloatArray): Double {
         var suma = 0.0
         var cuentan = 0

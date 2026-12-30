@@ -68,8 +68,10 @@ fun Estrobo(
     }
 
     val fondo = Color(0xFF101014)
+    // Gris de 4 a 1 sobre el fondo, no de 2,3 a 1: las franjas son el elemento
+    // principal de la pantalla y con el gris de antes casi no se veian.
     val franja = when {
-        !hayLectura -> Color(0xFF4A4A55)
+        !hayLectura -> Color(0xFF6E6E7C)
         afinada -> Color(0xFF00E676)
         else -> Color(0xFFFFD600)
     }

@@ -51,7 +51,7 @@ fun IndicadorAfinacion(
     val escala = Color(0xFFE8E8EC)
     val verde = Color(0xFF00E676)
     val amarillo = Color(0xFFFFD600)
-    val tenue = Color(0xFF4A4A55)
+    val tenue = Color(0xFF6E6E7C)
 
     val hayLectura = aviso == Aviso.BAJA || aviso == Aviso.ALTA || aviso == Aviso.AFINADA ||
         aviso == Aviso.NINGUNO
