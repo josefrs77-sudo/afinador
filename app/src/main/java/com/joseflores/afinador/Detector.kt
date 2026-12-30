@@ -122,6 +122,16 @@ class Detector(
 
     var depurar = false
 
+    /**
+     * Si en la ultima ventana habia sonido aunque la lectura se descartara.
+     *
+     * Lo usa el fondo del cuarto: un sonido que se descarta por no ser de fiar
+     * sigue siendo un sonido, y no puede aprenderse como ruido de fondo. Sin
+     * esto, al descartar un enganche el fondo subia hasta el nivel de la cuerda y
+     * la compuerta se cerraba: la app dejaba de oir justo lo que estaba afinando.
+     */
+    private var sonidoAunqueNoSeLea = false
+
     /** Se llama al cambiar de cuerda: los filtros y el historial arrancan limpios. */
     fun reiniciar() {
         clave = ""
@@ -234,7 +244,8 @@ class Detector(
 
         esperandoAtaque = false
         val a = analizarVentana(objetivo, rms, rmsEntrada)
-        val conNota = a.estado == EstadoLectura.BAJA || a.estado == EstadoLectura.ALTA || a.estado == EstadoLectura.CERCA
+        val conNota = a.estado == EstadoLectura.BAJA || a.estado == EstadoLectura.ALTA ||
+            a.estado == EstadoLectura.CERCA || sonidoAunqueNoSeLea
         piso.actualizar(nivelDb, conNota, relojS)
         return a.copy(haySonido = haySonido, pulsacion = pulsacion, puertaDb = puertaDb)
     }
@@ -254,6 +265,7 @@ class Detector(
         )
 
     private fun analizarVentana(objetivo: Double, rms: Double, rmsEntrada: Double): Analisis {
+        sonidoAunqueNoSeLea = false
         val factor = if (objetivo >= 60.0) 1 else 2
         val fsAnalisis = fs / factor
         val diezmado = if (factor > 1) diezmar(buffer, factor) else buffer
@@ -386,6 +398,29 @@ class Detector(
         val parciales = buscarParciales(diezmado, fsAnalisis)
         val candidatas = listOf(f0Nsdf, f0Nsdf / 2.0, f0Nsdf * 2.0, objetivo, objetivo / 2.0, objetivo * 2.0)
         val f0Twm = mejorPorDesajuste(candidatas, parciales, objetivo)
+
+        // La lectura se confirma contra los armonicos que hay de verdad (ver
+        // [Candidatas]). Un enganche a una fraccion del periodo explica pocos
+        // armonicos y no pasa: entonces no se inventa nada y la app se queda con
+        // la ultima lectura buena. Jose, 30 de diciembre: "cuando la evidencia es
+        // pobre, no cambiar".
+        val frecuenciasParciales = DoubleArray(parciales.size) { parciales[it].frecuencia }
+        val amplitudesParciales = DoubleArray(parciales.size) { parciales[it].amplitud }
+        val decision = Candidatas.confirmar(
+            f0Nsdf,
+            if (cuerdas.isNotEmpty()) cuerdas else doubleArrayOf(objetivo),
+            frecuenciasParciales,
+            amplitudesParciales
+        )
+        if (!decision.confiable) {
+            sonidoAunqueNoSeLea = true
+            return Analisis(
+                EstadoLectura.FUERA, f0Nsdf, 0.0, maximo, aperiodicidad, f0Nsdf, f0Yin, f0Twm,
+                rms, rmsEntrada, decision.motivo, ventana, fsAnalisis,
+                pureza = purezaArmonica(f0Nsdf, parciales)
+            )
+        }
+
 
         val centsNsdf = Musica.cents(f0Nsdf, objetivo)
         val centsYin = Musica.cents(f0Yin, objetivo)

@@ -2458,6 +2458,76 @@ class MotorTest {
     }
 
     // ------------------------------------------------------------------
+    // Candidatas: la lectura se confirma contra los armonicos que hay
+    // ------------------------------------------------------------------
+
+    @Test
+    fun elEngancheAlQuintoArmonicoNoSeReportaComoNota() {
+        // Jose, 30 de diciembre, con la cuerda 6: 137,35 Hz (+884 cents, "alta"),
+        // que es 5/3 del periodo del Mi. Pasa cuando la fundamental y los
+        // armonicos bajos se hunden y solo quedan el 5º y el 10º. Medido con una
+        // senal asi: el detector de antes daba 137,35 en las 21 lecturas de una
+        // pulsacion; ahora dice que no es la cuerda y la app se queda con la
+        // ultima buena.
+        val f = 82.41
+        val n = largo(f)
+        val m = FloatArray(n)
+        for (k in intArrayOf(5, 10)) {
+            val amp = if (k == 5) 1.0 else 0.4
+            for (i in 0 until n) {
+                val t = i.toDouble() / fs
+                m[i] = (m[i] + amp * exp(-0.7 * t) * sin(2.0 * PI * k * f * t)).toFloat()
+            }
+        }
+        for (i in 0 until n) m[i] = (m[i] * 0.5).toFloat()
+        val a = medir(m, f)
+        assertEquals("no se anuncia como nota: " + a.motivo, EstadoLectura.FUERA, a.estado)
+        assertTrue("y lo dice: " + a.motivo, a.motivo.contains("enganche"))
+        // La misma cuerda con todos sus armonicos se sigue leyendo igual.
+        comprobar("el Mi grave completo", pulsada(f, largo(f)), f, EstadoLectura.CERCA)
+    }
+
+    @Test
+    fun laPuntuacionPrefiereLaCuerdaYNoSuQuintoArmonico() {
+        // Con los doce armonicos del Mi, la verdad explica 12 de 12 y el enganche
+        // al 5/3 explica muchos menos.
+        val freqs = DoubleArray(12) { 82.41 * (it + 1) }
+        val amps = DoubleArray(12) { 1.0 / (it + 1) }
+        val verdad = Candidatas.puntuar(82.41, freqs, amps)
+        val enganche = Candidatas.puntuar(82.41 * 5.0 / 3.0, freqs, amps)
+        assertEquals("12 armonicos", 12, verdad.parciales)
+        assertTrue(
+            "la verdad explica mas: " + verdad.puntos + " contra " + enganche.puntos,
+            verdad.puntos > enganche.puntos
+        )
+        assertTrue("y se confirma", Candidatas.confirmar(82.41, doubleArrayOf(82.41), freqs, amps).confiable)
+        // Los multiplos que explica cada una: la verdad, todos; el enganche, los
+        // que caen en el 5 y el 10.
+        assertEquals("la verdad explica las doce", 12, Candidatas.explica(82.41, freqs, amps))
+        assertTrue(
+            "el enganche explica menos: " + Candidatas.explica(82.41 * 5 / 3, freqs, amps),
+            Candidatas.explica(82.41 * 5 / 3, freqs, amps) < 12
+        )
+    }
+
+    @Test
+    fun elEngancheSeDescartaAunqueLaPuntuacionLoPrefiera() {
+        // Solo el 5º y el 10º por encima del ruido: aqui la puntuacion prefiere el
+        // enganche, que es lo que salio en la medicion. Lo que lo descarta es que
+        // todas sus parciales son armonicos del objetivo y esta lejos de el.
+        val freqs = doubleArrayOf(412.05, 824.10)
+        val amps = doubleArrayOf(1.0, 0.4)
+        val enganche = Candidatas.confirmar(82.41 * 5.0 / 3.0, doubleArrayOf(82.41), freqs, amps)
+        assertFalse("no se confirma: " + enganche.motivo, enganche.confiable)
+        assertTrue("y dice por que: " + enganche.motivo, enganche.motivo.contains("enganche"))
+        // Una nota muy desafinada de verdad, con sus parciales en otro sitio, si
+        // se cree: no son multiplos del objetivo.
+        val suyas = doubleArrayOf(61.7, 123.4, 185.1)
+        val cuartaAbajo = Candidatas.confirmar(61.7, doubleArrayOf(82.41), suyas, doubleArrayOf(1.0, 0.7, 0.4))
+        assertTrue("una cuarta abajo se cree: " + cuartaAbajo.motivo, cuartaAbajo.confiable)
+    }
+
+    // ------------------------------------------------------------------
     // Pulsaciones: el rebote del pitido no es un toque
     // ------------------------------------------------------------------
 
