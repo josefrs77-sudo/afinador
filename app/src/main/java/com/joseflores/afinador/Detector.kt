@@ -210,7 +210,18 @@ class Detector(
         }
         if (!haySonido) {
             piso.actualizar(nivelDb, false, relojS)
-            return vacio("no hay sonido suficiente", rmsEntrada, ataque = false, haySonido = false, pulsacion = pulsacion, puertaDb = puertaDb)
+            // La ventana se mide igual, aunque no se analice. Antes esta rama
+            // devolvia el cero de relleno de [vacio] y el renglon del
+            // diagnostico decia "rms=0,0000": parecia que el motor no veia la
+            // senal, y lo que pasaba es que la entrada no pasaba la compuerta.
+            // Jose lo pregunto el 30 de diciembre con el diagnostico en la mano
+            // ("por que el analisis ve rms 0 con entrada distinta de cero").
+            var sumaCallada = 0.0
+            for (v in buffer) sumaCallada += v * v
+            return vacio(
+                "no hay sonido suficiente", rmsEntrada, sqrt(sumaCallada / ventana),
+                ataque = false, haySonido = false, pulsacion = pulsacion, puertaDb = puertaDb
+            )
         }
 
         var sumaFiltrada = 0.0

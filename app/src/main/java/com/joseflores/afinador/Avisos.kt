@@ -47,25 +47,42 @@ object Avisos {
     /**
      * Lo que suben los avisos, en dB. Jose lo aprobo el 30 de diciembre: "para
      * el los avisos estan bajos aunque no haya tonos de referencia de por medio,
-     * y Twangle le suena mas fuerte".
+     * y Twangle le suena mas fuerte". Despues aclaro que el volumen multimedia
+     * estaba al 80 %, no al 20, asi que su queja se sostiene y la subida sube a
+     * 6 dB. Se queda en 5, y esta es la cuenta.
      *
-     * Se comprobo antes de subirlos: la guia de Twangle esta MAS BAJA que los
-     * nuestros (ver la tabla del informe). Su pulso grave, el mas fuerte de los
-     * tres sonidos, tiene el pico en -12 dBFS y el valor eficaz en -19,4; el
-     * nuestro, antes de esta subida, estaba en -11,0 de pico y -16,5 de valor
-     * eficaz, o sea 2,9 dB por encima. La diferencia que Jose oye no esta en el
-     * nivel de las muestras: esta en que su pulso dura 340 ms y el nuestro 170,
-     * y en que el suyo se repite hasta tres veces por segundo mientras la cuerda
-     * esta fuera, y el nuestro suena una vez por cambio de estado.
+     * Antes de subirlos se midio la guia de Twangle, que es con lo que el
+     * compara: su pulso grave, el mas fuerte de los tres sonidos, tiene el pico
+     * en -12 dBFS y el valor eficaz en -19,4; el nuestro estaba en -11,0 de pico
+     * y -16,5 de valor eficaz, o sea 2,9 dB por encima. Lo que Jose oye no es
+     * nivel de muestras: su pulso dura 340 ms y el nuestro 170, y el suyo se
+     * repite hasta tres veces por segundo mientras la cuerda esta fuera.
      *
-     * Aun asi se sube, porque el que escucha es el. Medido despues: el pico mas
-     * alto de todos los avisos queda en -2,7 dBFS (la afinada de la cuerda en la
-     * variante de notas), asi que no satura y le quedan 2,7 dB de margen.
+     * Aun asi manda su oido. Con 6 dB el pico mas alto de todos los avisos, que
+     * es el de la afinada de la cuerda en la variante de notas (lleva encima sus
+     * 4 dB, [SUBIDA_AFINADA_DB]), llegaba a +0,2 dBFS: recortaba. Con 5 queda en
+     * -0,8 dBFS, sin recortar, y el resto muy por debajo: las notas de subir y
+     * bajar en -6,0 de pico y -11,5 de valor eficaz, los pitidos en -8,5 y -12,1,
+     * el estrobo en -8,1 y -11,5. Contra Twangle quedamos 7,9 dB por encima en
+     * valor eficaz.
      */
-    const val SUBIDA_AVISOS_DB = 3.0
+    const val SUBIDA_AVISOS_DB = 5.0
 
     /** [SUBIDA_AVISOS_DB] en veces. */
-    const val GANANCIA_AVISOS = 1.4125375446227544
+    const val GANANCIA_AVISOS = 1.7782794100389228
+
+    /**
+     * Las duraciones del aviso de afinada, que son dos toques.
+     *
+     * Jose, 30 de diciembre: "los pitidos de subir y bajar a 250 ms, y el
+     * afinada a 300 ms, para acercarnos a los 340 de Twangle". Los dos toques
+     * suman 300 con su separacion: 90 + 30 + 180 en notas y 90 + 50 + 160 en
+     * pitido. El segundo sigue siendo el largo, que es lo que hace que se oiga
+     * como "ya esta".
+     */
+    const val AFINADA_CORTA_MS = 90
+    const val AFINADA_LARGA_MS = 180
+    const val AFINADA_LARGA_PITIDO_MS = 160
 
     /**
      * La cuerda esta baja, hay que subirla: un solo toque, el grave.
@@ -85,8 +102,8 @@ object Avisos {
      * (ver [afinadaDeLaCuerda]).
      */
     val AFINADA = listOf(
-        NotaAviso(880.00, 90, 1.0),
-        NotaAviso(880.00, 140, 0.85)
+        NotaAviso(880.00, AFINADA_CORTA_MS, 1.0),
+        NotaAviso(880.00, AFINADA_LARGA_MS, 0.85)
     )
 
     /**
@@ -105,23 +122,26 @@ object Avisos {
      * en 466 Hz, justo en la zona sorda. La nota mas aguda de G Strings, 1000
      * Hz, cae en medio de la banda nueva.
      *
-     * Las duraciones de subir y bajar suben de 120 a 170 ms el 30 de diciembre,
-     * para que duren lo mismo que las notas: Jose, "los avisos estan bajos", y
-     * una senal corta se oye menos que una larga del mismo nivel. El afinada de
-     * pitidos no cambia (90 y 140 ms). Los intervalos tampoco: todo esta un tono
+     * Las duraciones suben el 30 de diciembre: subir y bajar de 120 a 250 ms y
+     * el afinada de pitidos a 300 ms (dos toques, 90 y 160). Jose: "para
+     * acercarnos a los 340 de Twangle", que es lo que el compara. Los
+     * intervalos no cambian: todo esta un tono
      * y medio arriba, asi que la direccion se sigue oyendo igual (si la cuerda
      * esta baja, el pitido es mas grave que el de bajar).
      *
      * Sin armonicos a proposito: un seno pelado suena a maquina, que es lo que
      * busca esta variante, corta y discreta.
      */
-    val PITIDO_SUBIR = listOf(NotaAviso(698.46, 170))
+    val PITIDO_SUBIR = listOf(NotaAviso(698.46, 250))
 
     /** Hay que bajar: un pitido mas agudo y solo. */
-    val PITIDO_BAJAR = listOf(NotaAviso(1046.50, 170))
+    val PITIDO_BAJAR = listOf(NotaAviso(1046.50, 250))
 
     /** Afinada sin saber la cuerda: dos pitidos iguales, el segundo largo. */
-    val PITIDO_AFINADA = listOf(NotaAviso(880.00, 90), NotaAviso(880.00, 140))
+    val PITIDO_AFINADA = listOf(
+        NotaAviso(880.00, AFINADA_CORTA_MS),
+        NotaAviso(880.00, AFINADA_LARGA_PITIDO_MS)
+    )
 
     /**
      * Por debajo de esta frecuencia la nota se sube de octava. El altavoz de un
@@ -296,8 +316,9 @@ object Avisos {
     private fun afinadaDeLaCuerda(objetivoHz: Double, fs: Int, variante: VarianteAviso): FloatArray {
         var f = objetivoHz
         while (f < PISO_ACORDE_HZ) f *= 2.0
-        val notas = listOf(NotaAviso(f, 90, 1.0), NotaAviso(f, 140, 0.85))
         val pitido = variante == VarianteAviso.PITIDO
+        val larga = if (pitido) AFINADA_LARGA_PITIDO_MS else AFINADA_LARGA_MS
+        val notas = listOf(NotaAviso(f, AFINADA_CORTA_MS, 1.0), NotaAviso(f, larga, 0.85))
         val nivel = if (pitido) NIVEL_PITIDO else NIVEL
         val separacion = if (pitido) SEPARACION_PITIDO_MS else SEPARACION_MS
         val armonicos = if (pitido) ARMONICOS_ACORDE else ARMONICOS

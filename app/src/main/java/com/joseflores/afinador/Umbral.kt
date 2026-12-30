@@ -131,8 +131,13 @@ object Umbral {
      * Cola de sordera despues de que la app, o el lector de pantalla, terminan
      * de hablar: el altavoz no se calla en el mismo instante en que el motor de
      * voz dice que termino.
+     *
+     * Sube de 150 a 190 ms el 30 de diciembre, cuando los avisos suben de nivel:
+     * un aviso mas fuerte tarda mas en caer por debajo de la compuerta en un
+     * cuarto con eco, y la app tiene que seguir sorda mientras su propio sonido
+     * siga llegando al microfono.
      */
-    const val COLA_SORDERA_MS = 150L
+    const val COLA_SORDERA_MS = 190L
 
     /**
      * Lo minimo entre dos frases seguidas de la voz.

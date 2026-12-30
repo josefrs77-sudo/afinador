@@ -1246,6 +1246,20 @@ class MotorTest {
     }
 
     @Test
+    fun cuandoNoHaySonidoElDiagnosticoMideLaVentanaIgual() {
+        // El renglon del diagnostico decia rms=0,0000 cuando la compuerta no
+        // dejaba pasar nada, y parecia que el motor no veia la senal. Lo que
+        // pasaba es que esa rama devolvia el cero de relleno sin medir la
+        // ventana. Jose lo pregunto el 30 de diciembre con el diagnostico en la
+        // mano: "por que el analisis ve rms 0 con entrada distinta de cero".
+        val a = medir(ruido(largo(110.0), 0.0004), 110.0)
+        assertEquals("no hay sonido suficiente", "no hay sonido suficiente", a.motivo)
+        assertFalse("la compuerta cerrada", a.haySonido)
+        assertTrue("la entrada si se mide", a.rmsEntrada > 0.0)
+        assertTrue("y la ventana tambien, aunque sea ruido", a.rms > 0.0)
+    }
+
+    @Test
     fun elAvisoDeSilencioEsperaYNoConfundeRuidoConSenalBaja() {
         val soloRuido = medir(ruido(largo(110.0), 0.0004), 110.0)
         assertEquals("no es señal baja", AvisoDeSilencio.NO_TE_OIGO, AvisoDeSilencio.texto(soloRuido.motivo, soloRuido.haySonido))
@@ -1961,7 +1975,7 @@ class MotorTest {
         // la ventana cubre el aviso entero, los dos toques y la cola.
         val m = Avisos.muestras(Aviso.AFINADA, VarianteAviso.PITIDO, 48000, 82.41)!!
         val ms = m.size * 1000L / 48000
-        assertEquals("dos toques de 90 y 140 ms, con 50 de separacion", 280L, ms)
+        assertEquals("dos toques de 90 y 160 ms, con 50 de separacion", 300L, ms)
         val inicio = 10_000L
         val hasta = inicio + ms + Umbral.COLA_SORDERA_MS
         assertFalse("mientras suena, no se lee", Sorderas.puedeLeer(inicio + ms - 1L, hasta))
@@ -2024,15 +2038,15 @@ class MotorTest {
                 Avisos.PITIDO_AFINADA[0].frecuencia < Avisos.PITIDO_BAJAR.single().frecuencia
         )
         // Duraciones de hoy.
-        assertEquals(170, Avisos.PITIDO_SUBIR.single().ms)
-        assertEquals(170, Avisos.PITIDO_BAJAR.single().ms)
-        assertEquals(listOf(90, 140), Avisos.PITIDO_AFINADA.map { it.ms })
+        assertEquals(250, Avisos.PITIDO_SUBIR.single().ms)
+        assertEquals(250, Avisos.PITIDO_BAJAR.single().ms)
+        assertEquals(listOf(90, 160), Avisos.PITIDO_AFINADA.map { it.ms })
         // Y las notas, intactas: alturas, duraciones y nivel.
         assertEquals(listOf(659.26), Avisos.SUBIR.map { it.frecuencia })
         assertEquals(listOf(783.99), Avisos.BAJAR.map { it.frecuencia })
         assertEquals(listOf(880.00, 880.00), Avisos.AFINADA.map { it.frecuencia })
         assertEquals(listOf(170), Avisos.SUBIR.map { it.ms })
-        assertEquals(listOf(90, 140), Avisos.AFINADA.map { it.ms })
+        assertEquals(listOf(90, 180), Avisos.AFINADA.map { it.ms })
         assertEquals("el nivel de las notas, 3 dB arriba el 30 de diciembre", 0.15 * Avisos.GANANCIA_AVISOS, Avisos.NIVEL, 0.0001)
         assertEquals("y el del pitido, los mismos 3 dB", 0.14 * Avisos.GANANCIA_AVISOS, Avisos.NIVEL_PITIDO, 0.0001)
     }
@@ -2042,15 +2056,15 @@ class MotorTest {
         // La variante tiene que cambiar lo que suena, no solo la etiqueta. La
         // forma es la misma en las dos desde el 29 de diciembre: un toque para
         // subir o bajar y dos para afinada. Lo que cambia es el timbre, la
-        // altura y el nivel. Desde el 30 de diciembre duran lo mismo: el pitido
-        // subio de 120 a 170 ms para no oirse mas corto que la nota.
+        // altura y el nivel. Desde el 30 de diciembre el pitido de subir y bajar
+        // dura mas que la nota (250 contra 170 ms).
         for (aviso in listOf(Aviso.BAJA, Aviso.ALTA)) {
             val notas = Avisos.muestras(aviso, VarianteAviso.NOTAS)!!
             val pitido = Avisos.muestras(aviso, VarianteAviso.PITIDO)!!
             assertFalse("la variante cambia el sonido de " + aviso, notas.contentEquals(pitido))
-            assertEquals(
-                "el pitido de " + aviso + " dura lo mismo que su nota",
-                notas.size, pitido.size
+            assertTrue(
+                "el pitido de " + aviso + " dura mas que su nota",
+                pitido.size > notas.size
             )
         }
         // Afinada: los dos son dos toques, y suenan distinto.
@@ -2178,12 +2192,18 @@ class MotorTest {
         // acorde. Jose eligio el de cinco despues de oirlos.
         var f = 82.41
         while (f < Avisos.PISO_ACORDE_HZ) f *= 2.0
-        val toques = listOf(NotaAviso(f, 90, 1.0), NotaAviso(f, 140, 0.85))
+        val toquesNotas = listOf(
+            NotaAviso(f, Avisos.AFINADA_CORTA_MS, 1.0), NotaAviso(f, Avisos.AFINADA_LARGA_MS, 0.85)
+        )
+        val toquesPitido = listOf(
+            NotaAviso(f, Avisos.AFINADA_CORTA_MS, 1.0),
+            NotaAviso(f, Avisos.AFINADA_LARGA_PITIDO_MS, 0.85)
+        )
         assertTrue(
             "las notas, con su timbre de cinco armonicos",
             Avisos.muestras(Aviso.AFINADA, VarianteAviso.NOTAS, 48000, 82.41)!!.contentEquals(
                 Avisos.muestras(
-                    toques, 48000, Avisos.NIVEL * Avisos.GANANCIA_AFINADA,
+                    toquesNotas, 48000, Avisos.NIVEL * Avisos.GANANCIA_AFINADA,
                     Avisos.ARMONICOS, Avisos.SEPARACION_MS
                 )
             )
@@ -2192,7 +2212,7 @@ class MotorTest {
             "el pitido, con los tres del acorde",
             Avisos.muestras(Aviso.AFINADA, VarianteAviso.PITIDO, 48000, 82.41)!!.contentEquals(
                 Avisos.muestras(
-                    toques, 48000, Avisos.NIVEL_PITIDO * Avisos.GANANCIA_AFINADA,
+                    toquesPitido, 48000, Avisos.NIVEL_PITIDO * Avisos.GANANCIA_AFINADA,
                     Avisos.ARMONICOS_ACORDE, Avisos.SEPARACION_PITIDO_MS
                 )
             )
@@ -2497,16 +2517,17 @@ class MotorTest {
     }
 
     @Test
-    fun elPitidoDeSubirYBajarDeCientoSetentaMilisegundosTampocoCuenta() {
-        // El pitido de subir y bajar crecio de 120 a 170 ms el 30 de diciembre.
+    fun elPitidoDeSubirYBajarDeDoscientosCincuentaMilisegundosTampocoCuenta() {
+        // El pitido de subir y bajar crecio de 120 a 250 ms el 30 de diciembre.
         // La guarda es de tiempo y no de nivel, pero la ventana de sordera sale
         // de lo que dura el sonido: cuanto mas largo el pitido, mas tarde empieza
         // a contar un toque. Esto fija la cuenta con la duracion nueva.
         val pitido = Avisos.muestras(Aviso.BAJA, VarianteAviso.PITIDO)!!
-        assertEquals("170 ms de pitido", 170, pitido.size * 1000 / 48000)
+        assertEquals("250 ms de pitido", 250, pitido.size * 1000 / 48000)
+        assertEquals("en el nivel nuevo", Avisos.NIVEL_PITIDO, valorEficaz(pitido), 0.005)
         val empieza = 2000L
         val hasta = empieza + pitido.size * 1000L / 48000 + Umbral.COLA_SORDERA_MS
-        assertEquals("sordo hasta el final del pitido mas la cola", 2320L, hasta)
+        assertEquals("sordo hasta el final del pitido mas la cola", 2440L, hasta)
         assertFalse("durante el pitido no", Pulsaciones.esReal(empieza + 100, hasta))
         assertFalse("ni en la cola", Pulsaciones.esReal(hasta, hasta))
         assertFalse("ni con la guarda a medias", Pulsaciones.esReal(hasta + Pulsaciones.GUARDA_MS - 1, hasta))
