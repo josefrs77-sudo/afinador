@@ -10,11 +10,15 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -31,6 +35,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
@@ -134,7 +139,16 @@ fun Pantalla(
         onIrA(Ventana.PRINCIPAL)
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
+    // Las barras del sistema se reservan aqui, una sola vez para toda la app:
+    // Android obliga a dibujar de borde a borde desde targetSdk 35 y sin esto el
+    // titulo sale cortado por arriba y la barra de abajo se mete debajo de la
+    // barra del telefono. Jose, 30 de diciembre: "la barra inferior esta mal
+    // acomodada", y en la captura se veian solo 20 dp de los 60.
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+    ) {
         Box(modifier = Modifier.weight(1f)) {
             when {
                 estado.ventana == Ventana.OPCIONES ->
@@ -272,7 +286,9 @@ private fun PantallaSonidos(
             IndicadorAfinacion(
                 cents = estado.cents,
                 aviso = estado.aviso,
-                bandaEntra = Musica.bandaEntra(Musica.frecuencia(cuerda.midi))
+                bandaEntra = Musica.bandaEntra(Musica.frecuencia(cuerda.midi)),
+                objetivo = cuerda.nota + " · " +
+                    SeisCuerdas.hz(Musica.objetivo(cuerda.midi, estado.escucha))
             )
             if (estado.detalle.isNotEmpty()) {
                 // Su texto ya va en la frase de arriba.

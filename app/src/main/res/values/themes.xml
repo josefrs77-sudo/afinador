@@ -4,5 +4,12 @@
         <item name="android:windowBackground">@color/fondo</item>
         <item name="android:statusBarColor">@color/fondo</item>
         <item name="android:navigationBarColor">@color/fondo</item>
+        <!-- Con targetSdk 36 Android obliga a dibujar de borde a borde, y la app
+             es clara: los iconos del sistema tienen que ser oscuros o
+             desaparecen sobre el fondo. El espacio de las barras lo reserva la
+             pantalla en Compose. Jose, 30 de diciembre, "la barra inferior esta
+             mal acomodada". -->
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
     </style>
 </resources>

@@ -3,6 +3,7 @@ package com.joseflores.afinador
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -10,6 +11,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -41,6 +43,8 @@ fun IndicadorAfinacion(
     cents: Double,
     aviso: Aviso,
     bandaEntra: Double,
+    /** Lo que la app espera cuando todavia no hay lectura: "Mi 2 · 82.4 Hz". */
+    objetivo: String = "",
     modifier: Modifier = Modifier
 ) {
     val fondo = Color(0xFF101014)
@@ -55,8 +59,12 @@ fun IndicadorAfinacion(
     val colorAguja = if (afinada) verde else amarillo
     val limite = 50.0
     val dentro = cents.coerceIn(-limite, limite)
+    // Sin lectura no se deja un guion suelto: se dice que espera la app. Un
+    // guion a 30 sp se lee como una rayita y la caja parece rota; Jose lo vio
+    // asi en la captura del 30 de diciembre.
+    val vacio = aviso == Aviso.SILENCIO || aviso == Aviso.INESTABLE
     val texto = when {
-        aviso == Aviso.SILENCIO || aviso == Aviso.INESTABLE -> "-"
+        vacio -> if (objetivo.isEmpty()) "-" else objetivo
         afinada -> "0"
         else -> (cents.roundToInt()).toString()
     }
@@ -65,6 +73,7 @@ fun IndicadorAfinacion(
         modifier = modifier
             .fillMaxWidth()
             .height(150.dp)
+            .clip(RoundedCornerShape(6.dp))
             .clearAndSetSemantics { }
     ) {
         Canvas(Modifier.fillMaxSize()) {
@@ -113,9 +122,9 @@ fun IndicadorAfinacion(
         }
         Text(
             text = texto,
-            fontSize = 30.sp,
+            fontSize = if (vacio) 22.sp else 30.sp,
             fontWeight = FontWeight.Bold,
-            color = if (afinada) Color(0xFF00E676) else Color(0xFFFFFFFF),
+            color = if (afinada) Color(0xFF00E676) else if (vacio) Color(0xFFB8B8C4) else Color(0xFFFFFFFF),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(bottom = 6.dp)

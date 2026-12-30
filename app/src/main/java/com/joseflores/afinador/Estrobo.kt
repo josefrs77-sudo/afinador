@@ -2,6 +2,7 @@ package com.joseflores.afinador
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -12,6 +13,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -72,10 +74,17 @@ fun Estrobo(
         else -> Color(0xFFFFD600)
     }
 
+    // El lienzo se recorta a su caja: las franjas empiezan media franja a la
+    // izquierda y el bucle llega una franja mas alla del ancho, asi que sin
+    // recorte se salian 15 dp por el margen izquierdo hasta el borde de la
+    // pantalla. Jose lo vio en la captura del 30 de diciembre. Y el alto es el
+    // mismo que el del indicador de la otra pestaña: dos cajas iguales para lo
+    // mismo.
     Canvas(
         modifier = modifier
             .fillMaxWidth()
-            .height(120.dp)
+            .height(150.dp)
+            .clip(RoundedCornerShape(6.dp))
             .clearAndSetSemantics { }
     ) {
         drawRoundRect(color = fondo, cornerRadius = CornerRadius(16f, 16f))

@@ -641,7 +641,9 @@ class MainActivity : ComponentActivity() {
             autoSegura = false,
             escuchando = false,
             escuchandoAuto = false,
-            mensaje = if (p == Pestana.AUTOMATICO) "Afinador automático. Toca Escuchar y pulsa una cuerda." else "Toca una cuerda cuando quieras."
+            // Sin el nombre de la pestaña delante: el titulo ya lo dice, y
+            // repetirlo era la primera linea de la pantalla dos veces.
+            mensaje = if (p == Pestana.AUTOMATICO) "Toca Escuchar y pulsa una cuerda." else "Toca una cuerda cuando quieras."
         )
         hablar(if (p == Pestana.AUTOMATICO) "Afinador automático" else "Afinador de sonidos")
     }
