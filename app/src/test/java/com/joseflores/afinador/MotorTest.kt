@@ -2385,6 +2385,85 @@ class MotorTest {
     }
 
     /** El valor eficaz de lo que suena, que es como se miden los niveles. */
+
+    // ------------------------------------------------------------------
+    // La guardia de deriva no tapa un salto de octava
+    // ------------------------------------------------------------------
+
+    @Test
+    fun laCuerdaQueSeMuereNoTapaUnaLecturaDosOctavasArriba() {
+        // Jose, 30 de diciembre: con la cuerda 6 (Mi 2) elegida, el registro
+        // decia "medida 329.9 Hz, +2401 cents, Afinada". La guardia de deriva
+        // devolvia el aviso anterior sin mirar a que distancia estaba la
+        // lectura, y el cuarto armonico de una cuerda que decae pasaba por
+        // "sigue afinada". Le decia que estaba bien estando dos octavas arriba.
+        val a2 = Musica.frecuencia(45)
+        val e = Estabilidad(Musica.bandaEntra(a2), Musica.bandaSale(a2), Musica.sostenidoMs(a2))
+        assertEquals(Aviso.NINGUNO, e.actualizar(lecturaConNivel(0.5, a2, 0.2), 1000))
+        assertEquals(Aviso.AFINADA, e.actualizar(lecturaConNivel(0.5, a2, 0.2), 1400))
+        // La cuerda decae y el detector se queda en el cuarto armonico. La
+        // mediana tarda en moverse, como en la guitarra de verdad.
+        var t = 1400L
+        var ultimo = Aviso.AFINADA
+        for (i in 1..8) {
+            t += 40L
+            ultimo = e.actualizar(lecturaConNivel(2401.0, a2, 0.05), t)
+        }
+        assertTrue("la deriva queda anotada", e.ultimaDeriva)
+        assertEquals("y la lectura manda: dos octavas arriba no es afinada", Aviso.ALTA, ultimo)
+    }
+
+    @Test
+    fun laCuerdaQueSeMuereSiTapaUnaDerivaCorta() {
+        // Lo que la guardia tiene que seguir haciendo: una cuerda afinada que se
+        // apaga y se va unos cents no cambia de direccion.
+        val a2 = Musica.frecuencia(45)
+        val e = Estabilidad(Musica.bandaEntra(a2), Musica.bandaSale(a2), Musica.sostenidoMs(a2))
+        assertEquals(Aviso.NINGUNO, e.actualizar(lecturaConNivel(0.5, a2, 0.2), 1000))
+        assertEquals(Aviso.AFINADA, e.actualizar(lecturaConNivel(0.5, a2, 0.2), 1400))
+        var t = 1400L
+        var ultimo = Aviso.AFINADA
+        for (i in 1..14) {
+            t += 40L
+            ultimo = e.actualizar(lecturaConNivel(-20.0, a2, 0.05), t)
+        }
+        assertTrue("la deriva queda anotada", e.ultimaDeriva)
+        assertEquals("a 20 cents se sigue diciendo afinada", Aviso.AFINADA, ultimo)
+    }
+
+    // ------------------------------------------------------------------
+    // Pulsaciones: el rebote del pitido no es un toque
+    // ------------------------------------------------------------------
+
+    @Test
+    fun elReboteDelPitidoNoCuentaComoPulsacion() {
+        // El pitido empezo en 1000 y dura hasta 1250 (sonido mas cola).
+        val hasta = 1250L
+        assertFalse("durante el pitido, no", Pulsaciones.esReal(1000, hasta))
+        assertFalse("en la cola, no", Pulsaciones.esReal(1250, hasta))
+        assertFalse("justo al acabar, tampoco: es el rebote", Pulsaciones.esReal(1300, hasta))
+        assertFalse("con la guarda a medias, tampoco", Pulsaciones.esReal(1499, hasta))
+    }
+
+    @Test
+    fun elToqueDeVerdadQueVieneDespuesDelPitidoSiCuenta() {
+        // Lo que Jose pidio el 28 de diciembre: cada pulsacion tiene su
+        // confirmacion. Cortar el bucle no puede quitarsela.
+        val hasta = 1250L
+        assertTrue("pasada la guarda, cuenta", Pulsaciones.esReal(1500, hasta))
+        assertTrue("y mas tarde tambien", Pulsaciones.esReal(4000, hasta))
+        assertTrue("sin pitido de por medio, todo cuenta", Pulsaciones.esReal(1000, 0L))
+        assertTrue("al arrancar la app, todo cuenta", Pulsaciones.esReal(0, 0L))
+    }
+
+    @Test
+    fun laGuardaDePulsacionEsMasCortaQueUnaReaccionHumana() {
+        // Si la guarda fuese larga se comeria el toque de verdad que llega
+        // justo despues de oir el pitido. 250 ms es menos que el tiempo de
+        // reaccion de una persona a un sonido.
+        assertTrue("la guarda no pasa de un cuarto de segundo", Pulsaciones.GUARDA_MS <= 250L)
+    }
+
     private fun valorEficaz(m: FloatArray): Double {
         var suma = 0.0
         var cuentan = 0

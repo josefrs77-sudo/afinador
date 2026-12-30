@@ -74,6 +74,12 @@ class Estabilidad(
          */
         const val MEDIANA_LECTURAS = 9
 
+        /**
+         * Hasta donde llega la guardia de deriva. Mas lejos, la lectura es otra
+         * nota y manda ella.
+         */
+        const val DISTANCIA_MAXIMA_CENTS = 100.0
+
         /** Peso de la lectura nueva en la EMA. El de Twangle (PitchSmoother.kt:383). */
         const val ALFA_EMA = 0.3
 
@@ -215,7 +221,17 @@ class Estabilidad(
         // pasar de baja a casi y de ahi a alta es el mismo vaiven con un paso
         // mas. No se congela todo: entrar en la banda sigue su curso, y con la
         // cuerda otra vez arriba la lectura vuelve a mandar.
-        if (ultimaDeriva && abs(cents) > bandaEntra && estado != Aviso.SILENCIO) {
+        // Pero la guardia solo vale mientras la lectura siga cerca. Mas lejos
+        // no es una cuerda que se muere: es otra nota, casi siempre un armonico
+        // que aparece cuando la cuerda decae. Con la guardia sin limite, Jose
+        // se quedo con la cuerda 6 (Mi 2) en "afinada" leyendo 329,9 Hz, que son
+        // 2400 cents: le decia que estaba bien cuando estaba dos octavas arriba.
+        // Jose, 30 de diciembre, en el diagnostico: "Cuerda 6, Mi 2, medida
+        // 329.9 Hz, +2401 cents, Afinada". Cien cents es el mismo radio con el
+        // que el automatico dice que esta seguro de una cuerda.
+        if (ultimaDeriva && abs(cents) > bandaEntra && abs(cents) <= DISTANCIA_MAXIMA_CENTS &&
+            estado != Aviso.SILENCIO
+        ) {
             return estado
         }
 

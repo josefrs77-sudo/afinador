@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.view.accessibility.AccessibilityManager
@@ -271,6 +272,23 @@ class MainActivity : ComponentActivity() {
             vozLista = resultado == TextToSpeech.SUCCESS
             if (vozLista) {
                 try { tts?.setLanguage(Locale("es", "MX")) } catch (e: Exception) { }
+                // El motor de voz de Android marca su audio con el uso de
+                // accesibilidad, el mismo que el lector de pantalla. Por eso la
+                // app no podia distinguir su propia voz de la de Jieshuo: se
+                // contaba a si misma como "audio de otro" (945 veces en el
+                // diagnostico de Jose del 30 de diciembre) y no armaba la
+                // ventana cuando el lector hablaba de verdad. Con el uso de
+                // indicaciones, que es el que le pega a una guia hablada, el
+                // audio de accesibilidad que aparezca es del lector y de nadie
+                // mas.
+                try {
+                    tts?.setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build()
+                    )
+                } catch (e: Exception) { }
                 tts?.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
                     // La app se oye a si misma: mientras habla no se decide
                     // nada, y se espera la cola del altavoz al terminar.
@@ -1036,7 +1054,10 @@ class MainActivity : ComponentActivity() {
         val a = d.analizar(hop, objetivoAuto)
         val ahora = System.currentTimeMillis()
         anotarLectura(a, ahora, d.pisoAprendidoDb())
-        if (a.pulsacion) pulsacionPendiente = true
+        // Una pulsacion cuenta solo si llega despues de que la app haya callado:
+        // si no, el rebote del propio pitido se toma por un toque y el "afinada"
+        // se realimenta solo (ver Pulsaciones).
+        if (a.pulsacion && Pulsaciones.esReal(ahora, sonidoPropioHastaMs)) pulsacionPendiente = true
         // Mientras la app suena, no se lee: el microfono la oye a ella. Con el
         // aviso de afinada en la nota de la cuerda, leer aqui seria creerse la
         // cuerda afinada por el propio pitido.
@@ -1332,7 +1353,10 @@ class MainActivity : ComponentActivity() {
         objetivoAviso = objetivo
         val ahora = System.currentTimeMillis()
         anotarLectura(a, ahora, d.pisoAprendidoDb())
-        if (a.pulsacion) pulsacionPendiente = true
+        // Una pulsacion cuenta solo si llega despues de que la app haya callado:
+        // si no, el rebote del propio pitido se toma por un toque y el "afinada"
+        // se realimenta solo (ver Pulsaciones).
+        if (a.pulsacion && Pulsaciones.esReal(ahora, sonidoPropioHastaMs)) pulsacionPendiente = true
         // La app no se escucha a si misma (ver procesarAuto).
         if (!Sorderas.puedeLeer(ahora, sonidoPropioHastaMs)) return
 
