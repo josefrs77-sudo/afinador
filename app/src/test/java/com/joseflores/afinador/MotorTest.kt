@@ -8,6 +8,7 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
+import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -2023,8 +2024,8 @@ class MotorTest {
                 Avisos.PITIDO_AFINADA[0].frecuencia < Avisos.PITIDO_BAJAR.single().frecuencia
         )
         // Duraciones de hoy.
-        assertEquals(120, Avisos.PITIDO_SUBIR.single().ms)
-        assertEquals(120, Avisos.PITIDO_BAJAR.single().ms)
+        assertEquals(170, Avisos.PITIDO_SUBIR.single().ms)
+        assertEquals(170, Avisos.PITIDO_BAJAR.single().ms)
         assertEquals(listOf(90, 140), Avisos.PITIDO_AFINADA.map { it.ms })
         // Y las notas, intactas: alturas, duraciones y nivel.
         assertEquals(listOf(659.26), Avisos.SUBIR.map { it.frecuencia })
@@ -2032,8 +2033,8 @@ class MotorTest {
         assertEquals(listOf(880.00, 880.00), Avisos.AFINADA.map { it.frecuencia })
         assertEquals(listOf(170), Avisos.SUBIR.map { it.ms })
         assertEquals(listOf(90, 140), Avisos.AFINADA.map { it.ms })
-        assertEquals("el nivel de las notas no se toca", 0.15, Avisos.NIVEL, 0.0001)
-        assertEquals("y el del pitido ya estaba en 0,14", 0.14, Avisos.NIVEL_PITIDO, 0.0001)
+        assertEquals("el nivel de las notas, 3 dB arriba el 30 de diciembre", 0.15 * Avisos.GANANCIA_AVISOS, Avisos.NIVEL, 0.0001)
+        assertEquals("y el del pitido, los mismos 3 dB", 0.14 * Avisos.GANANCIA_AVISOS, Avisos.NIVEL_PITIDO, 0.0001)
     }
 
     @Test
@@ -2041,14 +2042,15 @@ class MotorTest {
         // La variante tiene que cambiar lo que suena, no solo la etiqueta. La
         // forma es la misma en las dos desde el 29 de diciembre: un toque para
         // subir o bajar y dos para afinada. Lo que cambia es el timbre, la
-        // altura y el nivel.
+        // altura y el nivel. Desde el 30 de diciembre duran lo mismo: el pitido
+        // subio de 120 a 170 ms para no oirse mas corto que la nota.
         for (aviso in listOf(Aviso.BAJA, Aviso.ALTA)) {
             val notas = Avisos.muestras(aviso, VarianteAviso.NOTAS)!!
             val pitido = Avisos.muestras(aviso, VarianteAviso.PITIDO)!!
             assertFalse("la variante cambia el sonido de " + aviso, notas.contentEquals(pitido))
-            assertTrue(
-                "el pitido de " + aviso + " dura menos que su nota",
-                pitido.size < notas.size
+            assertEquals(
+                "el pitido de " + aviso + " dura lo mismo que su nota",
+                notas.size, pitido.size
             )
         }
         // Afinada: los dos son dos toques, y suenan distinto.
@@ -2090,9 +2092,10 @@ class MotorTest {
             val miAgudo = Avisos.muestras(Aviso.AFINADA, v, 48000, 329.63)!!
             assertEquals("el Mi agudo se queda donde esta, en " + v, 329.63, fundamentalDe(miAgudo), 3.0)
             assertEquals("dos toques en " + v, 2, contarToques(miGrave))
-            // El nivel es el de cada variante, que ya estaba medido.
+            // El nivel es el de cada variante, mas lo que sube la afinada de la
+            // cuerda (4 dB, ver [Avisos.SUBIDA_AFINADA_DB]).
             val nivel = if (v == VarianteAviso.PITIDO) Avisos.NIVEL_PITIDO else Avisos.NIVEL
-            assertEquals("el nivel de " + v, nivel, valorEficaz(miGrave), 0.005)
+            assertEquals("el nivel de " + v, nivel * Avisos.GANANCIA_AFINADA, valorEficaz(miGrave), 0.005)
         }
         // Saber la cuerda no cambia subir ni bajar, en ninguna de las dos.
         for (v in listOf(VarianteAviso.NOTAS, VarianteAviso.PITIDO)) {
@@ -2179,14 +2182,17 @@ class MotorTest {
         assertTrue(
             "las notas, con su timbre de cinco armonicos",
             Avisos.muestras(Aviso.AFINADA, VarianteAviso.NOTAS, 48000, 82.41)!!.contentEquals(
-                Avisos.muestras(toques, 48000, Avisos.NIVEL, Avisos.ARMONICOS, Avisos.SEPARACION_MS)
+                Avisos.muestras(
+                    toques, 48000, Avisos.NIVEL * Avisos.GANANCIA_AFINADA,
+                    Avisos.ARMONICOS, Avisos.SEPARACION_MS
+                )
             )
         )
         assertTrue(
             "el pitido, con los tres del acorde",
             Avisos.muestras(Aviso.AFINADA, VarianteAviso.PITIDO, 48000, 82.41)!!.contentEquals(
                 Avisos.muestras(
-                    toques, 48000, Avisos.NIVEL_PITIDO,
+                    toques, 48000, Avisos.NIVEL_PITIDO * Avisos.GANANCIA_AFINADA,
                     Avisos.ARMONICOS_ACORDE, Avisos.SEPARACION_PITIDO_MS
                 )
             )
@@ -2462,6 +2468,70 @@ class MotorTest {
         // justo despues de oir el pitido. 250 ms es menos que el tiempo de
         // reaccion de una persona a un sonido.
         assertTrue("la guarda no pasa de un cuarto de segundo", Pulsaciones.GUARDA_MS <= 250L)
+    }
+
+    @Test
+    fun elPitidoMasAltoSigueSinContarComoPulsacion() {
+        // Jose, 30 de diciembre, al aprobar que la afinada suba 4 dB: "quiero la
+        // prueba igual para dejar fijado que un pitido mas alto sigue sin contar
+        // como pulsacion". La guarda es de tiempo y no de nivel, asi que subir el
+        // pitido no puede reabrir el bucle; esto lo deja escrito.
+        val pitido = Avisos.muestras(Aviso.AFINADA, VarianteAviso.PITIDO, 48000, 82.41)!!
+        // El pitido nuevo suena lo que dice la constante: si alguien lo vuelve a
+        // bajar, la prueba se entera.
+        assertEquals(
+            "el pitido de afinada va en su nivel mas los 4 dB",
+            Avisos.NIVEL_PITIDO * Avisos.GANANCIA_AFINADA, valorEficaz(pitido), 0.005
+        )
+        val duracionMs = pitido.size * 1000L / 48000
+        val empieza = 1000L
+        // La app se considera sorda desde que empieza el pitido hasta que su
+        // cola se apaga en el altavoz.
+        val hasta = empieza + duracionMs + Umbral.COLA_SORDERA_MS
+        for (t in listOf(empieza, empieza + duracionMs / 2, empieza + duracionMs, hasta - 1)) {
+            assertFalse("dentro del pitido nuevo no es un toque: " + t, Pulsaciones.esReal(t, hasta))
+        }
+        assertFalse("el rebote tampoco", Pulsaciones.esReal(hasta, hasta))
+        assertFalse("ni con la guarda a medias", Pulsaciones.esReal(hasta + Pulsaciones.GUARDA_MS - 1, hasta))
+        assertTrue("pasada la guarda, el toque de verdad si cuenta", Pulsaciones.esReal(hasta + Pulsaciones.GUARDA_MS, hasta))
+    }
+
+    @Test
+    fun elAvisoDeAfinadaDeLaCuerdaSubeCuatroDecibelios() {
+        // Jose, 30 de diciembre: "el afinada de las cuerdas graves 4 dB arriba".
+        // Es el unico aviso que suena en la nota de la cuerda, entre 330 y 590
+        // Hz, mientras subir y bajar suenan en 659 y 784: a la misma amplitud lo
+        // grave se oye menos (ISO 226 pide +4,4 dB en 330 Hz contra 659 a 60
+        // fon). La subida va en las dos variantes y en las seis cuerdas.
+        assertEquals(4.0, Avisos.SUBIDA_AFINADA_DB, 0.0001)
+        val cuerdas = listOf(82.41, 110.0, 146.83, 196.0, 246.94, 329.63)
+        for (v in listOf(VarianteAviso.NOTAS, VarianteAviso.PITIDO)) {
+            val pitido = v == VarianteAviso.PITIDO
+            val base = if (pitido) Avisos.NIVEL_PITIDO else Avisos.NIVEL
+            val armonicos = if (pitido) Avisos.ARMONICOS_ACORDE else Avisos.ARMONICOS
+            val separacion = if (pitido) Avisos.SEPARACION_PITIDO_MS else Avisos.SEPARACION_MS
+            for (hz in cuerdas) {
+                var f = hz
+                while (f < Avisos.PISO_ACORDE_HZ) f *= 2.0
+                val toques = listOf(NotaAviso(f, 90, 1.0), NotaAviso(f, 140, 0.85))
+                val sinSubir = Avisos.muestras(toques, 48000, base, armonicos, separacion)
+                val subido = Avisos.muestras(Aviso.AFINADA, v, 48000, hz)!!
+                assertEquals(
+                    "la afinada de " + hz + " Hz en " + v,
+                    4.0, 20.0 * log10(valorEficaz(subido) / valorEficaz(sinSubir)), 0.05
+                )
+            }
+        }
+        // Y subir y bajar se quedan donde estaban, en las dos variantes.
+        for (v in listOf(VarianteAviso.NOTAS, VarianteAviso.PITIDO)) {
+            val base = if (v == VarianteAviso.PITIDO) Avisos.NIVEL_PITIDO else Avisos.NIVEL
+            for (aviso in listOf(Aviso.BAJA, Aviso.ALTA)) {
+                assertEquals(
+                    "el nivel de " + aviso + " en " + v + " no se toca",
+                    base, valorEficaz(Avisos.muestras(aviso, v, 48000, 82.41)!!), 0.005
+                )
+            }
+        }
     }
 
 

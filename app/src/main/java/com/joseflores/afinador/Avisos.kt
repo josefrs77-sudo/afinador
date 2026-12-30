@@ -2,6 +2,7 @@ package com.joseflores.afinador
 
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -44,6 +45,29 @@ data class NotaAviso(val frecuencia: Double, val ms: Int, val peso: Double = 1.0
 object Avisos {
 
     /**
+     * Lo que suben los avisos, en dB. Jose lo aprobo el 30 de diciembre: "para
+     * el los avisos estan bajos aunque no haya tonos de referencia de por medio,
+     * y Twangle le suena mas fuerte".
+     *
+     * Se comprobo antes de subirlos: la guia de Twangle esta MAS BAJA que los
+     * nuestros (ver la tabla del informe). Su pulso grave, el mas fuerte de los
+     * tres sonidos, tiene el pico en -12 dBFS y el valor eficaz en -19,4; el
+     * nuestro, antes de esta subida, estaba en -11,0 de pico y -16,5 de valor
+     * eficaz, o sea 2,9 dB por encima. La diferencia que Jose oye no esta en el
+     * nivel de las muestras: esta en que su pulso dura 340 ms y el nuestro 170,
+     * y en que el suyo se repite hasta tres veces por segundo mientras la cuerda
+     * esta fuera, y el nuestro suena una vez por cambio de estado.
+     *
+     * Aun asi se sube, porque el que escucha es el. Medido despues: el pico mas
+     * alto de todos los avisos queda en -2,7 dBFS (la afinada de la cuerda en la
+     * variante de notas), asi que no satura y le quedan 2,7 dB de margen.
+     */
+    const val SUBIDA_AVISOS_DB = 3.0
+
+    /** [SUBIDA_AVISOS_DB] en veces. */
+    const val GANANCIA_AVISOS = 1.4125375446227544
+
+    /**
      * La cuerda esta baja, hay que subirla: un solo toque, el grave.
      *
      * El toque es grave porque la cuerda esta baja, no porque haya que subir.
@@ -81,17 +105,20 @@ object Avisos {
      * en 466 Hz, justo en la zona sorda. La nota mas aguda de G Strings, 1000
      * Hz, cae en medio de la banda nueva.
      *
-     * Las duraciones son las de antes. Los intervalos tambien: todo esta un tono
+     * Las duraciones de subir y bajar suben de 120 a 170 ms el 30 de diciembre,
+     * para que duren lo mismo que las notas: Jose, "los avisos estan bajos", y
+     * una senal corta se oye menos que una larga del mismo nivel. El afinada de
+     * pitidos no cambia (90 y 140 ms). Los intervalos tampoco: todo esta un tono
      * y medio arriba, asi que la direccion se sigue oyendo igual (si la cuerda
      * esta baja, el pitido es mas grave que el de bajar).
      *
      * Sin armonicos a proposito: un seno pelado suena a maquina, que es lo que
      * busca esta variante, corta y discreta.
      */
-    val PITIDO_SUBIR = listOf(NotaAviso(698.46, 120))
+    val PITIDO_SUBIR = listOf(NotaAviso(698.46, 170))
 
     /** Hay que bajar: un pitido mas agudo y solo. */
-    val PITIDO_BAJAR = listOf(NotaAviso(1046.50, 120))
+    val PITIDO_BAJAR = listOf(NotaAviso(1046.50, 170))
 
     /** Afinada sin saber la cuerda: dos pitidos iguales, el segundo largo. */
     val PITIDO_AFINADA = listOf(NotaAviso(880.00, 90), NotaAviso(880.00, 140))
@@ -107,6 +134,29 @@ object Avisos {
     val ARMONICOS_ACORDE = doubleArrayOf(1.0, 0.5, 0.25)
 
     /**
+     * Lo que sube la afinada de la cuerda, en dB. Jose lo aprobo el 30 de
+     * diciembre: "el afinada de las cuerdas graves 4 dB arriba".
+     *
+     * Por que hace falta y por que 4: la afinada de la cuerda es el unico aviso
+     * que suena en la nota de la cuerda, o sea entre 330 y 590 Hz, mientras los
+     * otros dos suenan en 659 y 784. A la misma amplitud, lo grave se oye menos:
+     * la norma ISO 226 (la misma tabla que usa [Compensacion]) pide, a 60 fon,
+     * +4,4 dB en 330 Hz y +2,2 en 440 para igualar los 659 del aviso de subir.
+     * O sea que las seis cuerdas estan al menos 4,4 dB por debajo de los otros
+     * dos avisos, y 4 es el minimo que les falta. Medido en el telefono, la
+     * afinada del Mi grave estaba 4,1 dB por debajo de los avisos de subir y
+     * bajar en valor ponderado A.
+     *
+     * No rompe la regla de que los tres avisos van en la misma franja de
+     * volumen: lo que se empareja es lo que se oye, no lo que sale del altavoz.
+     * Y no se toca el nivel de subir ni el de bajar.
+     */
+    const val SUBIDA_AFINADA_DB = 4.0
+
+    /** [SUBIDA_AFINADA_DB] en veces. */
+    val GANANCIA_AFINADA: Double = 10.0.pow(SUBIDA_AFINADA_DB / 20.0)
+
+    /**
      * Fuerza de la variante de pitido, medida como valor eficaz.
      *
      * Jose, 28 de diciembre: el pitido "se oye mas bajo" que las notas. Se sube
@@ -115,9 +165,10 @@ object Avisos {
      * Lo acerca a las notas (0,15) sin llegar: el pitido tiene que seguir siendo
      * mas discreto que el aviso de notas.
      *
-     * El nivel de las notas no se toca.
+     * El 30 de diciembre Jose dijo que los avisos se siguen oyendo bajos, y se
+     * suben los dos niveles [SUBIDA_AVISOS_DB].
      */
-    const val NIVEL_PITIDO = 0.14
+    const val NIVEL_PITIDO = 0.14 * GANANCIA_AVISOS
 
     /** El pitido es un seno: solo la fundamental, sin parciales. */
     val ARMONICOS_PITIDO = doubleArrayOf(1.0)
@@ -132,7 +183,7 @@ object Avisos {
     const val SEPARACION_MS = 30
 
     /** Fuerza comun de los tres avisos, medida como valor eficaz. */
-    const val NIVEL = 0.15
+    const val NIVEL = 0.15 * GANANCIA_AVISOS
 
     /** Armonicos del timbre: fundamental fuerte y parciales que le dan cuerpo. */
     val ARMONICOS = doubleArrayOf(1.0, 0.50, 0.28, 0.14, 0.07)
@@ -238,6 +289,9 @@ object Avisos {
      * los armonicos que mandan sobre la altura estan siempre entre los seis mas
      * bajos (Moore, Glasberg y Peters 1985, JASA 77, 1853). De cinco no se pasa:
      * mas alla no mejora la altura y solo añade brillo.
+     *
+     * El nivel de las dos variantes sube [SUBIDA_AFINADA_DB], y solo el de este
+     * aviso: subir y bajar se quedan como estaban.
      */
     private fun afinadaDeLaCuerda(objetivoHz: Double, fs: Int, variante: VarianteAviso): FloatArray {
         var f = objetivoHz
@@ -247,7 +301,7 @@ object Avisos {
         val nivel = if (pitido) NIVEL_PITIDO else NIVEL
         val separacion = if (pitido) SEPARACION_PITIDO_MS else SEPARACION_MS
         val armonicos = if (pitido) ARMONICOS_ACORDE else ARMONICOS
-        return muestras(notas, fs, nivel, armonicos, separacion)
+        return muestras(notas, fs, nivel * GANANCIA_AFINADA, armonicos, separacion)
     }
 
     /** Una nota con timbre de instrumento y envolvente suave, sin chasquido. */

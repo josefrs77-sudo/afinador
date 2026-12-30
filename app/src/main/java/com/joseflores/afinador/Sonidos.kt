@@ -130,6 +130,29 @@ class GeneradorTono(
 
     private class Componente(val frecuencia: Double, val ganancia: Double)
 
+    companion object {
+        /**
+         * Los tonos de referencia bajan 6 dB.
+         *
+         * Jose, 30 de diciembre: el volumen se oye bajo, y los avisos quedan
+         * tapados por el tono. Medido: los tonos de Sol, Si y Mi agudo salian
+         * entre 6 y 9 dB por encima de los avisos (valor eficaz -7,9 y -7,8
+         * contra -16,5 del aviso de subir), y eso que la app no toca el volumen
+         * general. Con 6 dB menos quedan unos 3 dB por encima, que es donde
+         * tienen que estar: el tono es el blanco contra el que se compara la
+         * cuerda, asi que se sigue oyendo por encima del aviso, pero ya no lo
+         * tapa.
+         *
+         * La compensacion de graves no se toca: el ajuste va despues de ella,
+         * asi que lo que se empareja entre cuerdas sigue igual y solo cambia el
+         * nivel del conjunto.
+         */
+        const val ATENUACION_DB = 6.0
+
+        /** [ATENUACION_DB] en veces. */
+        val ATENUACION: Double = 10.0.pow(-ATENUACION_DB / 20.0)
+    }
+
     private val componentes: List<Componente>
     private val fases: DoubleArray
     private val ataqueMuestras = maxOf(1, (0.030 * fs).toInt())
@@ -209,7 +232,7 @@ class GeneradorTono(
         // La compensacion de graves sube el conjunto, no solo la fundamental: lo
         // que se empareja es la fuerza con la que suena la nota.
         val compensacion = Compensacion.factor(f0)
-        val escala = if (suma > 0.0) 0.45 * compensacion / suma else 0.0
+        val escala = if (suma > 0.0) 0.45 * ATENUACION * compensacion / suma else 0.0
         componentes = ajustados.map { Componente(it.frecuencia, it.ganancia * escala) }
         fases = DoubleArray(componentes.size)
         fundamental = BooleanArray(componentes.size) { componentes[it].frecuencia < f0 * 1.5 }
