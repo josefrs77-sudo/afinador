@@ -2527,7 +2527,7 @@ class MotorTest {
         assertEquals("en el nivel nuevo", Avisos.NIVEL_PITIDO, valorEficaz(pitido), 0.005)
         val empieza = 2000L
         val hasta = empieza + pitido.size * 1000L / 48000 + Umbral.COLA_SORDERA_MS
-        assertEquals("sordo hasta el final del pitido mas la cola", 2440L, hasta)
+        assertEquals("sordo hasta el final del pitido mas la cola", 2400L, hasta)
         assertFalse("durante el pitido no", Pulsaciones.esReal(empieza + 100, hasta))
         assertFalse("ni en la cola", Pulsaciones.esReal(hasta, hasta))
         assertFalse("ni con la guarda a medias", Pulsaciones.esReal(hasta + Pulsaciones.GUARDA_MS - 1, hasta))

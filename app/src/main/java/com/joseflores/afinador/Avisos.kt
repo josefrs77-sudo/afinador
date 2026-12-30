@@ -45,31 +45,29 @@ data class NotaAviso(val frecuencia: Double, val ms: Int, val peso: Double = 1.0
 object Avisos {
 
     /**
-     * Lo que suben los avisos, en dB. Jose lo aprobo el 30 de diciembre: "para
-     * el los avisos estan bajos aunque no haya tonos de referencia de por medio,
-     * y Twangle le suena mas fuerte". Despues aclaro que el volumen multimedia
-     * estaba al 80 %, no al 20, asi que su queja se sostiene y la subida sube a
-     * 6 dB. Se queda en 5, y esta es la cuenta.
+     * Lo que suben los avisos, en dB. Cero: el nivel se queda como estaba.
      *
-     * Antes de subirlos se midio la guia de Twangle, que es con lo que el
-     * compara: su pulso grave, el mas fuerte de los tres sonidos, tiene el pico
-     * en -12 dBFS y el valor eficaz en -19,4; el nuestro estaba en -11,0 de pico
-     * y -16,5 de valor eficaz, o sea 2,9 dB por encima. Lo que Jose oye no es
-     * nivel de muestras: su pulso dura 340 ms y el nuestro 170, y el suyo se
-     * repite hasta tres veces por segundo mientras la cuerda esta fuera.
+     * El 30 de diciembre Jose dijo que los avisos se oian bajos y que Twangle le
+     * sonaba mas fuerte. Se midio la guia de Twangle antes de tocar nada: su
+     * pulso grave, el mas fuerte de los tres sonidos suyos, tiene el pico en
+     * -12 dBFS y el valor eficaz en -19,4; el nuestro estaba en -11,0 de pico y
+     * -16,5 de valor eficaz, o sea 2,9 dB por encima. Su guia no es mas fuerte:
+     * es mas larga (340 ms contra nuestros 170) y se repite hasta tres veces por
+     * segundo mientras la cuerda esta fuera.
      *
-     * Aun asi manda su oido. Con 6 dB el pico mas alto de todos los avisos, que
-     * es el de la afinada de la cuerda en la variante de notas (lleva encima sus
-     * 4 dB, [SUBIDA_AFINADA_DB]), llegaba a +0,2 dBFS: recortaba. Con 5 queda en
-     * -0,8 dBFS, sin recortar, y el resto muy por debajo: las notas de subir y
-     * bajar en -6,0 de pico y -11,5 de valor eficaz, los pitidos en -8,5 y -12,1,
-     * el estrobo en -8,1 y -11,5. Contra Twangle quedamos 7,9 dB por encima en
-     * valor eficaz.
+     * Se llegaron a escribir +3 y +5 dB, y con +6 el pico de la afinada de la
+     * cuerda llegaba a +0,2 dBFS y recortaba. Jose lo resolvio mejor: "Twangle
+     * no le suena mas fuerte, le suena mas largo". Asi que el nivel no se toca y
+     * lo que se alarga es la duracion ([AFINADA_LARGA_MS], los pitidos de subir
+     * y bajar a 250 ms), que es lo que de verdad le faltaba.
+     *
+     * Lo que hace que los avisos se oigan mas sin tocarlos es la bajada de 6 dB
+     * de los tonos de referencia (Sonidos.ATENUACION_DB).
      */
-    const val SUBIDA_AVISOS_DB = 5.0
+    const val SUBIDA_AVISOS_DB = 0.0
 
-    /** [SUBIDA_AVISOS_DB] en veces. */
-    const val GANANCIA_AVISOS = 1.7782794100389228
+    /** [SUBIDA_AVISOS_DB] en veces: uno, o sea sin cambio. */
+    const val GANANCIA_AVISOS = 1.0
 
     /**
      * Las duraciones del aviso de afinada, que son dos toques.

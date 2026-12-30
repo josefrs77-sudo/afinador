@@ -132,12 +132,12 @@ object Umbral {
      * de hablar: el altavoz no se calla en el mismo instante en que el motor de
      * voz dice que termino.
      *
-     * Sube de 150 a 190 ms el 30 de diciembre, cuando los avisos suben de nivel:
-     * un aviso mas fuerte tarda mas en caer por debajo de la compuerta en un
-     * cuarto con eco, y la app tiene que seguir sorda mientras su propio sonido
-     * siga llegando al microfono.
+     * Se llego a subir a 190 ms el 30 de diciembre, cuando los avisos iban a
+     * subir de nivel. No subieron, asi que la cola se queda como estaba: los 40
+     * ms de mas solo alargaban la ventana en la que un toque de verdad no se
+     * anuncia.
      */
-    const val COLA_SORDERA_MS = 190L
+    const val COLA_SORDERA_MS = 150L
 
     /**
      * Lo minimo entre dos frases seguidas de la voz.
