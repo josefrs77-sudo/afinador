@@ -2527,6 +2527,91 @@ class MotorTest {
         assertTrue("una cuarta abajo se cree: " + cuartaAbajo.motivo, cuartaAbajo.confiable)
     }
 
+    /** Todas las lecturas de una senal, cuadro a cuadro, como en la app. */
+    private fun lecturas(senal: FloatArray, objetivo: Double): List<Analisis> {
+        val d = Detector(fs, 1)
+        val ventana = Musica.ventana(objetivo, fs)
+        val salto = Musica.salto(ventana)
+        val salida = ArrayList<Analisis>()
+        var inicio = 0
+        var ultimo = d.analizar(FloatArray(salto), objetivo)
+        while (inicio + salto <= senal.size) {
+            val hop = FloatArray(salto)
+            System.arraycopy(senal, inicio, hop, 0, salto)
+            ultimo = d.analizar(hop, objetivo)
+            salida.add(ultimo)
+            inicio += salto
+        }
+        return salida
+    }
+
+    @Test
+    fun unaCuerdaQueSeApagaNoSeVaAUnSubarmonico() {
+        // La cola de una cuerda grave es donde se engancha el detector: los
+        // graves se mueren primero y quedan el 5º y el 10º. Jose, 30 de
+        // diciembre: "el Mi grave se esta poniendo peor". Lo que no puede pasar
+        // es que una lectura que se anuncia este lejos de la cuerda.
+        val f = 82.41
+        val senal = pulsada(f, (2.0 * fs).toInt())
+        var leidas = 0
+        for (a in lecturas(senal, f)) {
+            val conNota = a.estado == EstadoLectura.BAJA || a.estado == EstadoLectura.ALTA || a.estado == EstadoLectura.CERCA
+            if (!conNota) continue
+            leidas++
+            val cents = Musica.cents(a.f0, f)
+            assertTrue(
+                "una lectura anunciada se fue a " + cents + " cents (" + a.f0 + " Hz)",
+                abs(cents) <= 60.0 || abs(abs(cents) - 1200.0) <= 60.0
+            )
+        }
+        assertTrue("y la cuerda si se leyo", leidas > 10)
+    }
+
+    @Test
+    fun dosCuerdasALaVezNoInventanUnaTercera() {
+        // El Mi grave y el Si de la segunda sonando juntos: lo que se anuncie
+        // tiene que ser una de las dos, no una frecuencia que no es de ninguna.
+        val mi = 82.41
+        val si = 246.94
+        val a = pulsada(mi, (1.2 * fs).toInt(), semilla = 5)
+        val b = pulsada(si, (1.2 * fs).toInt(), semilla = 9)
+        val mezcla = FloatArray(a.size) { (0.6f * a[it] + 0.6f * b[it]).toFloat() }
+        for (x in lecturas(mezcla, mi)) {
+            val conNota = x.estado == EstadoLectura.BAJA || x.estado == EstadoLectura.ALTA || x.estado == EstadoLectura.CERCA
+            if (!conNota) continue
+            val cMi = abs(Musica.cents(x.f0, mi))
+            val cSi = abs(Musica.cents(x.f0, si))
+            assertTrue(
+                "se anadio " + x.f0 + " Hz, que no es ni el Mi ni el Si",
+                cMi <= 60.0 || cSi <= 60.0 || abs(cMi - 1200.0) <= 60.0 || abs(cSi - 1200.0) <= 60.0
+            )
+        }
+    }
+
+    @Test
+    fun elBajoGraveSeSigueLeyendo() {
+        // El Mi 1 del bajo son 41,2 Hz: es donde el detector diezma y donde la
+        // ventana es mas larga. La comprobacion nueva no puede comerselo.
+        val f = Musica.frecuencia(28)
+        assertEquals("el Mi 1 del bajo", 41.20, f, 0.01)
+        comprobar("el Mi 1 del bajo", pulsada(f, largo(f)), f, EstadoLectura.CERCA, 8.0)
+    }
+
+    @Test
+    fun unaCuerdaMuyDesafinadaSigueSiendoLaCuerda() {
+        // La regla 3 descarta un enganche porque sus parciales son todas del
+        // objetivo. Una cuerda de verdad muy desafinada tiene sus parciales en
+        // otro sitio, asi que se tiene que seguir leyendo, y decir que esta baja.
+        val f = 82.41
+        for (cents in listOf(-300.0, -500.0, 300.0)) {
+            val otra = f * 2.0.pow(cents / 1200.0)
+            val a = medir(pulsada(otra, largo(f)), f)
+            val esperado = if (cents < 0) EstadoLectura.BAJA else EstadoLectura.ALTA
+            assertEquals("a " + cents + " cents: estado (" + a.motivo + ")", esperado, a.estado)
+            assertEquals("a " + cents + " cents: la frecuencia", otra, a.f0, otra * 0.01)
+        }
+    }
+
     // ------------------------------------------------------------------
     // Pulsaciones: el rebote del pitido no es un toque
     // ------------------------------------------------------------------
