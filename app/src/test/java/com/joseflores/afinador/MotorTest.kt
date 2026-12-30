@@ -2497,6 +2497,28 @@ class MotorTest {
     }
 
     @Test
+    fun elPitidoDeSubirYBajarDeCientoSetentaMilisegundosTampocoCuenta() {
+        // El pitido de subir y bajar crecio de 120 a 170 ms el 30 de diciembre.
+        // La guarda es de tiempo y no de nivel, pero la ventana de sordera sale
+        // de lo que dura el sonido: cuanto mas largo el pitido, mas tarde empieza
+        // a contar un toque. Esto fija la cuenta con la duracion nueva.
+        val pitido = Avisos.muestras(Aviso.BAJA, VarianteAviso.PITIDO)!!
+        assertEquals("170 ms de pitido", 170, pitido.size * 1000 / 48000)
+        val empieza = 2000L
+        val hasta = empieza + pitido.size * 1000L / 48000 + Umbral.COLA_SORDERA_MS
+        assertEquals("sordo hasta el final del pitido mas la cola", 2320L, hasta)
+        assertFalse("durante el pitido no", Pulsaciones.esReal(empieza + 100, hasta))
+        assertFalse("ni en la cola", Pulsaciones.esReal(hasta, hasta))
+        assertFalse("ni con la guarda a medias", Pulsaciones.esReal(hasta + Pulsaciones.GUARDA_MS - 1, hasta))
+        assertTrue("pasada la guarda, el toque cuenta", Pulsaciones.esReal(hasta + Pulsaciones.GUARDA_MS, hasta))
+        // Y el afinada de pitidos, que dura mas (280 ms), tampoco.
+        val afinada = Avisos.muestras(Aviso.AFINADA, VarianteAviso.PITIDO)!!
+        val hastaAfinada = empieza + afinada.size * 1000L / 48000 + Umbral.COLA_SORDERA_MS
+        assertFalse("el afinada, tampoco", Pulsaciones.esReal(hastaAfinada + Pulsaciones.GUARDA_MS - 1, hastaAfinada))
+        assertTrue("y pasada su guarda, si", Pulsaciones.esReal(hastaAfinada + Pulsaciones.GUARDA_MS, hastaAfinada))
+    }
+
+    @Test
     fun elAvisoDeAfinadaDeLaCuerdaSubeCuatroDecibelios() {
         // Jose, 30 de diciembre: "el afinada de las cuerdas graves 4 dB arriba".
         // Es el unico aviso que suena en la nota de la cuerda, entre 330 y 590
