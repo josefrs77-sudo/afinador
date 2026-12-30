@@ -89,10 +89,10 @@ object Avisos {
      * Jose, 29 de diciembre: "un toque agudo cuando la cuerda esta ALTA (hay
      * que bajarla), un toque grave cuando esta BAJA (hay que subirla)".
      */
-    val SUBIR = listOf(NotaAviso(659.26, 170))
+    val SUBIR = listOf(NotaAviso(659.26, 250))
 
     /** La cuerda esta alta, hay que bajarla: un solo toque, el agudo. */
-    val BAJAR = listOf(NotaAviso(783.99, 170))
+    val BAJAR = listOf(NotaAviso(783.99, 250))
 
     /**
      * Afinada cuando no se sabe la cuerda: dos toques en la misma nota, el

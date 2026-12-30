@@ -2045,7 +2045,7 @@ class MotorTest {
         assertEquals(listOf(659.26), Avisos.SUBIR.map { it.frecuencia })
         assertEquals(listOf(783.99), Avisos.BAJAR.map { it.frecuencia })
         assertEquals(listOf(880.00, 880.00), Avisos.AFINADA.map { it.frecuencia })
-        assertEquals(listOf(170), Avisos.SUBIR.map { it.ms })
+        assertEquals(listOf(250), Avisos.SUBIR.map { it.ms })
         assertEquals(listOf(90, 180), Avisos.AFINADA.map { it.ms })
         assertEquals("el nivel de las notas, 3 dB arriba el 30 de diciembre", 0.15 * Avisos.GANANCIA_AVISOS, Avisos.NIVEL, 0.0001)
         assertEquals("y el del pitido, los mismos 3 dB", 0.14 * Avisos.GANANCIA_AVISOS, Avisos.NIVEL_PITIDO, 0.0001)
@@ -2056,15 +2056,15 @@ class MotorTest {
         // La variante tiene que cambiar lo que suena, no solo la etiqueta. La
         // forma es la misma en las dos desde el 29 de diciembre: un toque para
         // subir o bajar y dos para afinada. Lo que cambia es el timbre, la
-        // altura y el nivel. Desde el 30 de diciembre el pitido de subir y bajar
-        // dura mas que la nota (250 contra 170 ms).
+        // altura y el nivel. Desde el 30 de diciembre las dos variantes duran
+        // lo mismo: 250 ms en subir y bajar.
         for (aviso in listOf(Aviso.BAJA, Aviso.ALTA)) {
             val notas = Avisos.muestras(aviso, VarianteAviso.NOTAS)!!
             val pitido = Avisos.muestras(aviso, VarianteAviso.PITIDO)!!
             assertFalse("la variante cambia el sonido de " + aviso, notas.contentEquals(pitido))
-            assertTrue(
-                "el pitido de " + aviso + " dura mas que su nota",
-                pitido.size > notas.size
+            assertEquals(
+                "el pitido de " + aviso + " dura lo mismo que su nota",
+                notas.size, pitido.size
             )
         }
         // Afinada: los dos son dos toques, y suenan distinto.

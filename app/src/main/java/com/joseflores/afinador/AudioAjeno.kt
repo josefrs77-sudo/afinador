@@ -91,6 +91,7 @@ class AudioAjeno(contexto: Context, private val alCambiar: (Boolean) -> Unit) {
         /** Nombre corto de un uso de audio, para el diagnostico. */
         fun nombreUso(uso: Int): String = when (uso) {
             AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY -> "accesibilidad"
+            AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE -> "indicaciones"
             AudioAttributes.USAGE_ASSISTANT -> "asistente"
             AudioAttributes.USAGE_MEDIA -> "multimedia"
             AudioAttributes.USAGE_VOICE_COMMUNICATION -> "llamada"
